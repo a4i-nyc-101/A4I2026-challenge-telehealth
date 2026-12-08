@@ -16,7 +16,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
 
   <style>
-    #map { height: 420px; border-radius: 0.75rem; z-index: 10; background: #0f172a; }
+    #map { height: 460px; border-radius: 0.75rem; z-index: 10; background: #0f172a; }
     .leaflet-popup-content-wrapper { border-radius: 10px; box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.35); }
     .leaflet-popup-content { margin: 11px 13px; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -49,7 +49,7 @@
           Agent Assistant
         </a>
         <a id="navExplorerLink" href="/" class="px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition">
-          Data Explorer
+          Deep Dive Data Explorer
         </a>
       </nav>
 
@@ -71,44 +71,14 @@
         <span id="bqmlStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
         <span id="bqmlStatusText" class="text-slate-300">BigQuery ML Active</span>
       </div>
-
-      <!-- Agent Mode Pill -->
-      <div class="hidden xl:flex items-center space-x-2 bg-slate-700/50 px-3 py-1.5 rounded-lg border border-slate-600">
-        <span class="text-slate-400">Agent Mode:</span>
-        <span id="agentModeBadge" class="font-semibold text-amber-300">BigQuery Grounded (Swap-Ready)</span>
-      </div>
     </div>
   </header>
 
   <!-- Main Content Grid -->
   <main class="flex-1 p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-[1800px] w-full mx-auto">
 
-    <!-- LEFT COLUMN: KPI Summary, Interactive Map & Priority Table (7 cols) -->
+    <!-- LEFT COLUMN: Interactive Map & Controls (7 cols) -->
     <div class="lg:col-span-7 flex flex-col gap-5">
-
-      <!-- KPI Cards Ribbon -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
-          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Tracts Analyzed</div>
-          <div class="text-2xl font-bold mt-1 text-white" id="statTracts">—</div>
-          <div class="text-[11px] text-slate-400 mt-0.5" id="statTractsSub">Loading BigQuery…</div>
-        </div>
-        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
-          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Max Checkup Gap</div>
-          <div class="text-2xl font-bold mt-1 text-rose-400" id="statGap">—</div>
-          <div class="text-[11px] text-slate-400 mt-0.5" id="statGapSub">Double-Jeopardy: —</div>
-        </div>
-        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
-          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Unserved BSLs</div>
-          <div class="text-2xl font-bold mt-1 text-amber-400" id="statBsl">—</div>
-          <div class="text-[11px] text-slate-400 mt-0.5">&lt; 25/3 Mbps [Modeled]</div>
-        </div>
-        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
-          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">10-Yr Closures</div>
-          <div class="text-2xl font-bold mt-1 text-purple-400" id="statClosures">—</div>
-          <div class="text-[11px] text-slate-400 mt-0.5" id="statClosuresSub">Clinics &amp; Hospitals</div>
-        </div>
-      </div>
 
       <!-- Map & Controls Card -->
       <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col gap-3.5 shadow-sm">
@@ -167,220 +137,13 @@
         </div>
       </div>
 
-      <!-- Lower Left Workspace Card: Priority Tracts Table & Live Budget Allocator -->
-      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col gap-3 shadow-sm flex-1">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2.5">
-          <!-- Sub-view Switcher Tabs -->
-          <div class="inline-flex items-center bg-slate-900/80 border border-slate-700 rounded-lg p-0.5 text-xs" role="tablist">
-            <button id="tabBtnTracts" type="button" role="tab" aria-selected="true"
-              class="px-3 py-1.5 rounded-md font-semibold bg-blue-600/90 text-white transition flex items-center gap-1.5">
-              <i data-lucide="layers" class="w-3.5 h-3.5"></i>
-              <span>Priority Tracts</span>
-            </button>
-            <button id="tabBtnBudget" type="button" role="tab" aria-selected="false"
-              class="px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
-              <i data-lucide="wallet" class="w-3.5 h-3.5 text-emerald-400"></i>
-              <span>Budget &amp; Equity</span>
-              <span id="budgetTabBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">—</span>
-            </button>
-          </div>
-
-          <div id="tractsToolbar" class="flex items-center gap-2.5">
-            <input
-              type="search"
-              id="tractSearchInput"
-              placeholder="Filter GEOID, county, driver…"
-              class="bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 w-44 sm:w-52"
-            />
-            <span class="text-xs text-slate-400 whitespace-nowrap" id="tableCountLabel">Showing 0 tracts</span>
-          </div>
-
-          <div id="budgetToolbar" class="hidden flex items-center gap-2">
-            <button id="sendAllocationToChatBtn" type="button"
-              class="bg-indigo-600 hover:bg-indigo-500 text-white px-2.5 py-1 rounded-md text-xs font-medium transition flex items-center gap-1">
-              <i data-lucide="message-square-plus" class="w-3.5 h-3.5"></i>
-              <span>Draft Memo in Chat</span>
-            </button>
-            <button id="copyAllocationMemoBtn" type="button"
-              class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded-md text-xs font-medium border border-slate-600 transition">
-              Copy Markdown
-            </button>
-          </div>
-        </div>
-
-        <!-- Pane 1: Ranked Priority Tracts Table -->
-        <div id="tractsPane" class="overflow-x-auto max-h-[360px] overflow-y-auto border border-slate-700 rounded-lg">
-          <table class="w-full text-left text-xs text-slate-300">
-            <thead class="bg-slate-900/85 text-slate-400 sticky top-0 uppercase tracking-wider text-[10px] border-b border-slate-700">
-              <tr>
-                <th class="p-2.5">Tract GEOID</th>
-                <th class="p-2.5">County</th>
-                <th class="p-2.5">Pred. Shortfall</th>
-                <th class="p-2.5">Top ML Driver</th>
-                <th class="p-2.5">Matched Intervention</th>
-                <th class="p-2.5 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody id="tractTableBody" class="divide-y divide-slate-700/50">
-              <!-- Dynamically populated -->
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Pane 2: Interactive Live Budget Allocator (POST /api/states/:code/allocate) -->
-        <div id="budgetPane" class="hidden flex flex-col gap-3 text-xs">
-          <!-- Budget Slider & Presets -->
-          <div class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/80 flex flex-col gap-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <label for="budgetSlider" class="font-semibold text-slate-200 flex items-center gap-1.5">
-                <span>Regional Grant Budget</span>
-                <span id="budgetScopePill" class="text-[10px] font-normal px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Statewide</span>
-              </label>
-              <div class="flex items-center gap-2">
-                <div class="flex items-center gap-1">
-                  <button type="button" class="budget-preset-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-mono" data-budget="500000">$500K</button>
-                  <button type="button" class="budget-preset-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-mono" data-budget="1200000">$1.2M</button>
-                  <button type="button" class="budget-preset-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-mono" data-budget="1800000">$1.8M</button>
-                  <button type="button" class="budget-preset-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-mono" data-budget="3000000">$3.0M</button>
-                  <button type="button" class="budget-preset-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-mono" data-budget="5000000">$5.0M</button>
-                </div>
-                <span id="budgetReadout" class="text-sm font-bold font-mono text-emerald-400 min-w-[90px] text-right">$1,800,000</span>
-              </div>
-            </div>
-
-            <input id="budgetSlider" type="range" min="250000" max="5000000" step="50000" value="1800000"
-              class="w-full accent-emerald-500 cursor-pointer" />
-
-            <!-- Constraints & Map Highlight -->
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
-              <div class="flex flex-wrap items-center gap-3">
-                <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
-                  <input type="checkbox" id="budgetRuralOnly" class="accent-emerald-500 rounded" />
-                  <span>Rural tracts only</span>
-                </label>
-                <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
-                  <input type="checkbox" id="budgetHighlightMap" class="accent-blue-500 rounded" />
-                  <span>Highlight funded on map</span>
-                </label>
-              </div>
-
-              <!-- Optional Per-Tier Tract Caps -->
-              <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span class="font-semibold text-slate-300">Tier Caps:</span>
-                <label class="flex items-center gap-1" title="Max Mobile Van tracts (blank = uncapped)">
-                  <span class="text-rose-300">Van</span>
-                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="mobile_van"
-                    class="tier-cap-input w-11 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
-                </label>
-                <label class="flex items-center gap-1" title="Max Wireline Subsidy tracts (blank = uncapped)">
-                  <span class="text-amber-300">Wire</span>
-                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="wireline_subsidy"
-                    class="tier-cap-input w-11 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
-                </label>
-                <label class="flex items-center gap-1" title="Max Cellular Tablet Kit tracts (blank = uncapped)">
-                  <span class="text-purple-300">Tab</span>
-                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="tablet_kit"
-                    class="tier-cap-input w-11 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
-                </label>
-                <label class="flex items-center gap-1" title="Max Telehealth Kiosk tracts (blank = uncapped)">
-                  <span class="text-blue-300">Kiosk</span>
-                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="telehealth_kiosk"
-                    class="tier-cap-input w-11 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
-                </label>
-                <button id="resetCapsBtn" type="button" class="text-[10px] text-slate-400 hover:text-slate-200 underline">Reset</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Utilization Bar & Allocation Metrics -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/70">
-              <div class="text-[10px] uppercase text-slate-400 font-semibold">Allocated</div>
-              <div id="allocSpentVal" class="text-base font-bold font-mono text-emerald-400 mt-0.5">—</div>
-              <div id="allocRemainingSub" class="text-[10px] text-slate-400">Reserve: —</div>
-            </div>
-            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/70">
-              <div class="text-[10px] uppercase text-slate-400 font-semibold">Funded Tracts</div>
-              <div id="allocTractsVal" class="text-base font-bold font-mono text-white mt-0.5">—</div>
-              <div id="allocRuralSub" class="text-[10px] text-slate-400">—% rural</div>
-            </div>
-            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/70">
-              <div class="text-[10px] uppercase text-slate-400 font-semibold">Residents Covered</div>
-              <div id="allocPopVal" class="text-base font-bold font-mono text-sky-300 mt-0.5">—</div>
-              <div class="text-[10px] text-slate-400">Priority population</div>
-            </div>
-            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/70">
-              <div class="text-[10px] uppercase text-slate-400 font-semibold">Double-Jeopardy</div>
-              <div id="allocDjVal" class="text-base font-bold font-mono text-rose-400 mt-0.5">—</div>
-              <div class="text-[10px] text-slate-400">Offline deserts funded</div>
-            </div>
-          </div>
-
-          <!-- Utilization Progress Bar -->
-          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
-            <div id="allocProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-300" style="width: 0%;"></div>
-          </div>
-
-          <!-- Tier Cost Breakdown -->
-          <div id="budgetTierBreakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-
-          <!-- Funded Tracts List -->
-          <div class="overflow-x-auto max-h-[210px] overflow-y-auto border border-slate-700 rounded-lg">
-            <table class="w-full text-left text-xs text-slate-300">
-              <thead class="bg-slate-900/85 text-slate-400 sticky top-0 uppercase tracking-wider text-[10px] border-b border-slate-700">
-                <tr>
-                  <th class="p-2">#</th>
-                  <th class="p-2">Top Funded Tracts &amp; Top ML Driver</th>
-                  <th class="p-2">Intervention</th>
-                  <th class="p-2 text-right">Est. Cost</th>
-                  <th class="p-2 text-center">Audit</th>
-                </tr>
-              </thead>
-              <tbody id="budgetFundedBody" class="divide-y divide-slate-700/50"></tbody>
-            </table>
-          </div>
-
-          <!-- Post-Output Equity Audit Card (Parity with iOS BudgetPlannerView & Android BudgetAuditScreen) -->
-          <div id="budgetEquityAuditCard" class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/80 flex flex-col gap-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <i data-lucide="scale" class="w-3.5 h-3.5 text-emerald-400"></i>
-                <h3 class="text-xs font-semibold text-slate-100">Post-Output Equity Audit</h3>
-                <span id="equityAuditGuardBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0 audit_* in BQML</span>
-              </div>
-              <button id="explainEquityAuditBtn" type="button" class="text-[11px] text-blue-400 hover:text-blue-300 font-medium">
-                Ask Agent to Explain &rarr;
-              </button>
-            </div>
-            <p id="equityAuditNote" class="text-[11px] text-slate-400 leading-relaxed">
-              Demographic <code>audit_*</code> columns are strictly excluded from model training and joined post-output.
-            </p>
-            <div class="overflow-x-auto border border-slate-700/80 rounded-md">
-              <table class="w-full text-left text-[11px]">
-                <thead class="bg-slate-800/80 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-700">
-                  <tr>
-                    <th class="py-1.5 px-2.5">Metric</th>
-                    <th class="py-1.5 px-2.5 text-right" id="auditColBase">State Baseline</th>
-                    <th class="py-1.5 px-2.5 text-right" id="auditColTop">Top 25% Gap</th>
-                    <th class="py-1.5 px-2.5 text-right text-rose-300" id="auditColDj">Double-Jeopardy</th>
-                  </tr>
-                </thead>
-                <tbody id="budgetEquityAuditBody" class="divide-y divide-slate-800 text-slate-200">
-                  <!-- Populated dynamically from stateData.equityAudit -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </div>
 
     <!-- RIGHT COLUMN: Internal Analyst Chat & Policy Brief Generator (5 cols) -->
     <div class="lg:col-span-5 flex flex-col gap-5">
 
       <!-- Interactive Chat Card -->
-      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col h-[690px] shadow-sm">
+      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col h-full min-h-[580px] shadow-sm">
 
         <!-- Chat Header -->
         <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-3">
@@ -420,7 +183,7 @@
         </div>
 
         <!-- Chat Message Log -->
-        <div id="chatMessages" class="flex-1 overflow-y-auto space-y-3.5 pr-2 text-xs">
+        <div id="chatMessages" class="flex-1 overflow-y-auto space-y-3.5 pr-2 text-xs max-h-[360px]">
           <!-- Initial welcome populated by agent.js -->
         </div>
 
@@ -439,43 +202,217 @@
             <i data-lucide="send" class="w-3.5 h-3.5"></i>
           </button>
         </form>
-
       </div>
 
-      <!-- Live Agent Connection Settings Card -->
-      <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 text-xs">
-        <div class="flex items-center justify-between mb-2">
-          <span class="font-semibold text-slate-300 flex items-center gap-1.5">
-            <i data-lucide="plug" class="w-3.5 h-3.5 text-blue-400"></i>
-            Agent Lane Integration Endpoint
-          </span>
-          <span class="text-[10px] text-slate-400">Swap Grounded &harr; Live ADK/Gemini</span>
-        </div>
-        <div class="flex gap-2">
-          <input
-            type="text"
-            id="liveAgentUrl"
-            placeholder="http://localhost:8000/chat or Cloud Run Agent URL"
-            class="flex-1 bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
-          />
-          <button
-            id="connectAgentBtn"
-            type="button"
-            class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1 rounded text-[11px] font-medium border border-slate-600 transition">
-            Connect
-          </button>
-          <button
-            id="disconnectAgentBtn"
-            type="button"
-            class="hidden bg-rose-900/50 hover:bg-rose-900/80 text-rose-200 px-2.5 py-1 rounded text-[11px] font-medium border border-rose-700/60 transition">
-            Disconnect
-          </button>
-        </div>
-        <p id="agentEndpointHint" class="text-[10px] text-slate-400 mt-1.5">
-          Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.
-        </p>
-      </div>
+    </div>
 
+    <!-- ROW 2: FULL-WIDTH Priority Tracts Table & Live Budget Allocator (12 cols) -->
+    <div class="lg:col-span-12">
+      <div class="bg-slate-800/80 p-5 rounded-xl border border-slate-700 flex flex-col gap-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/80 pb-3">
+          <!-- Sub-view Switcher Tabs -->
+          <div class="inline-flex items-center bg-slate-900/80 border border-slate-700 rounded-lg p-1 text-xs" role="tablist">
+            <button id="tabBtnTracts" type="button" role="tab" aria-selected="true"
+              class="px-4 py-2 rounded-md font-semibold bg-blue-600/90 text-white transition flex items-center gap-2">
+              <i data-lucide="layers" class="w-4 h-4"></i>
+              <span>Priority Tracts</span>
+            </button>
+            <button id="tabBtnBudget" type="button" role="tab" aria-selected="false"
+              class="px-4 py-2 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-2">
+              <i data-lucide="wallet" class="w-4 h-4 text-emerald-400"></i>
+              <span>Budget &amp; Equity</span>
+              <span id="budgetTabBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">—</span>
+            </button>
+          </div>
+
+          <div id="tractsToolbar" class="flex items-center gap-3">
+            <input
+              type="search"
+              id="tractSearchInput"
+              placeholder="Filter GEOID, county, driver…"
+              class="bg-slate-900 border border-slate-700 rounded-md px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 w-56 sm:w-64"
+            />
+            <span class="text-xs text-slate-400 whitespace-nowrap" id="tableCountLabel">Showing 0 tracts</span>
+          </div>
+
+          <div id="budgetToolbar" class="hidden flex items-center gap-2.5">
+            <button id="sendAllocationToChatBtn" type="button"
+              class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="message-square-plus" class="w-4 h-4"></i>
+              <span>Draft Memo in Chat</span>
+            </button>
+            <button id="copyAllocationMemoBtn" type="button"
+              class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-md text-xs font-medium border border-slate-600 transition">
+              Copy Markdown
+            </button>
+          </div>
+        </div>
+
+        <!-- Pane 1: Ranked Priority Tracts Table -->
+        <div id="tractsPane" class="overflow-x-auto max-h-[440px] overflow-y-auto border border-slate-700 rounded-lg">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="bg-slate-900/90 text-slate-300 sticky top-0 uppercase tracking-wider text-[11px] border-b border-slate-700 font-semibold">
+              <tr>
+                <th class="p-3">Tract GEOID</th>
+                <th class="p-3">County</th>
+                <th class="p-3">Pred. Shortfall</th>
+                <th class="p-3">Top ML Driver</th>
+                <th class="p-3">Matched Intervention</th>
+                <th class="p-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="tractTableBody" class="divide-y divide-slate-700/50">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pane 2: Interactive Live Budget Allocator (POST /api/states/:code/allocate) -->
+        <div id="budgetPane" class="hidden flex flex-col gap-4 text-xs">
+          <!-- Budget Slider & Presets -->
+          <div class="bg-slate-900/70 p-4 rounded-xl border border-slate-700/80 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <label for="budgetSlider" class="font-semibold text-slate-200 text-sm flex items-center gap-2">
+                <span>Regional Grant Budget</span>
+                <span id="budgetScopePill" class="text-[11px] font-normal px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Statewide</span>
+              </label>
+              <div class="flex items-center gap-3">
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="budget-preset-btn px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-mono font-medium transition" data-budget="500000">$500K</button>
+                  <button type="button" class="budget-preset-btn px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-mono font-medium transition" data-budget="1200000">$1.2M</button>
+                  <button type="button" class="budget-preset-btn px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-mono font-medium transition" data-budget="1800000">$1.8M</button>
+                  <button type="button" class="budget-preset-btn px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-mono font-medium transition" data-budget="3000000">$3.0M</button>
+                  <button type="button" class="budget-preset-btn px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-mono font-medium transition" data-budget="5000000">$5.0M</button>
+                </div>
+                <span id="budgetReadout" class="text-base font-bold font-mono text-emerald-400 min-w-[110px] text-right">$1,800,000</span>
+              </div>
+            </div>
+
+            <input id="budgetSlider" type="range" min="250000" max="5000000" step="50000" value="1800000"
+              class="w-full accent-emerald-500 cursor-pointer h-2" />
+
+            <!-- Constraints & Map Highlight -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+              <div class="flex flex-wrap items-center gap-4">
+                <label class="flex items-center gap-2 cursor-pointer text-slate-200">
+                  <input type="checkbox" id="budgetRuralOnly" class="accent-emerald-500 rounded w-4 h-4" />
+                  <span>Rural tracts only</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-200">
+                  <input type="checkbox" id="budgetHighlightMap" class="accent-blue-500 rounded w-4 h-4" />
+                  <span>Highlight funded on map</span>
+                </label>
+              </div>
+
+              <!-- Optional Per-Tier Tract Caps -->
+              <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                <span class="font-semibold text-slate-200">Tier Caps:</span>
+                <label class="flex items-center gap-1.5" title="Max Mobile Van tracts (blank = uncapped)">
+                  <span class="text-rose-300 font-medium">Van</span>
+                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="mobile_van"
+                    class="tier-cap-input w-12 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
+                </label>
+                <label class="flex items-center gap-1.5" title="Max Wireline Subsidy tracts (blank = uncapped)">
+                  <span class="text-amber-300 font-medium">Wire</span>
+                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="wireline_subsidy"
+                    class="tier-cap-input w-12 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
+                </label>
+                <label class="flex items-center gap-1.5" title="Max Cellular Tablet Kit tracts (blank = uncapped)">
+                  <span class="text-purple-300 font-medium">Tab</span>
+                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="tablet_kit"
+                    class="tier-cap-input w-12 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
+                </label>
+                <label class="flex items-center gap-1.5" title="Max Telehealth Kiosk tracts (blank = uncapped)">
+                  <span class="text-blue-300 font-medium">Kiosk</span>
+                  <input type="number" min="0" max="99" placeholder="∞" data-cap-tier="telehealth_kiosk"
+                    class="tier-cap-input w-12 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-200 text-center font-mono focus:outline-none focus:border-blue-500" />
+                </label>
+                <button id="resetCapsBtn" type="button" class="text-xs text-slate-400 hover:text-slate-200 underline ml-1">Reset</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Utilization Bar & Allocation Metrics -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-slate-900/60 p-3.5 rounded-xl border border-slate-700/70">
+              <div class="text-[11px] uppercase text-slate-400 font-semibold tracking-wider">Allocated</div>
+              <div id="allocSpentVal" class="text-xl font-bold font-mono text-emerald-400 mt-1">—</div>
+              <div id="allocRemainingSub" class="text-xs text-slate-400 mt-0.5">Reserve: —</div>
+            </div>
+            <div class="bg-slate-900/60 p-3.5 rounded-xl border border-slate-700/70">
+              <div class="text-[11px] uppercase text-slate-400 font-semibold tracking-wider">Funded Tracts</div>
+              <div id="allocTractsVal" class="text-xl font-bold font-mono text-white mt-1">—</div>
+              <div id="allocRuralSub" class="text-xs text-slate-400 mt-0.5">—% rural</div>
+            </div>
+            <div class="bg-slate-900/60 p-3.5 rounded-xl border border-slate-700/70">
+              <div class="text-[11px] uppercase text-slate-400 font-semibold tracking-wider">Residents Covered</div>
+              <div id="allocPopVal" class="text-xl font-bold font-mono text-sky-300 mt-1">—</div>
+              <div class="text-xs text-slate-400 mt-0.5">Priority population</div>
+            </div>
+            <div class="bg-slate-900/60 p-3.5 rounded-xl border border-slate-700/70">
+              <div class="text-[11px] uppercase text-slate-400 font-semibold tracking-wider">Double-Jeopardy</div>
+              <div id="allocDjVal" class="text-xl font-bold font-mono text-rose-400 mt-1">—</div>
+              <div class="text-xs text-slate-400 mt-0.5">Offline deserts funded</div>
+            </div>
+          </div>
+
+          <!-- Utilization Progress Bar -->
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+            <div id="allocProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-300" style="width: 0%;"></div>
+          </div>
+
+          <!-- Tier Cost Breakdown -->
+          <div id="budgetTierBreakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+          <!-- Funded Tracts List -->
+          <div class="overflow-x-auto max-h-[260px] overflow-y-auto border border-slate-700 rounded-lg">
+            <table class="w-full text-left text-xs text-slate-300">
+              <thead class="bg-slate-900/90 text-slate-300 sticky top-0 uppercase tracking-wider text-[11px] border-b border-slate-700 font-semibold">
+                <tr>
+                  <th class="p-2.5">#</th>
+                  <th class="p-2.5">Top Funded Tracts &amp; Top ML Driver</th>
+                  <th class="p-2.5">Intervention</th>
+                  <th class="p-2.5 text-right">Est. Cost</th>
+                  <th class="p-2.5 text-center">Audit</th>
+                </tr>
+              </thead>
+              <tbody id="budgetFundedBody" class="divide-y divide-slate-700/50"></tbody>
+            </table>
+          </div>
+
+          <!-- Post-Output Equity Audit Card (Parity with iOS BudgetPlannerView & Android BudgetAuditScreen) -->
+          <div id="budgetEquityAuditCard" class="bg-slate-900/70 p-4 rounded-xl border border-slate-700/80 flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="scale" class="w-4 h-4 text-emerald-400"></i>
+                <h3 class="text-xs font-semibold text-slate-100">Post-Output Equity Audit</h3>
+                <span id="equityAuditGuardBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0 audit_* in BQML</span>
+              </div>
+              <button id="explainEquityAuditBtn" type="button" class="text-xs text-blue-400 hover:text-blue-300 font-medium">
+                Ask Agent to Explain &rarr;
+              </button>
+            </div>
+            <p id="equityAuditNote" class="text-xs text-slate-400 leading-relaxed">
+              Demographic <code>audit_*</code> columns are strictly excluded from model training and joined post-output.
+            </p>
+            <div class="overflow-x-auto border border-slate-700/80 rounded-md">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-800/80 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-700">
+                  <tr>
+                    <th class="py-2 px-3">Metric</th>
+                    <th class="py-2 px-3 text-right" id="auditColBase">State Baseline</th>
+                    <th class="py-2 px-3 text-right" id="auditColTop">Top 25% Gap</th>
+                    <th class="py-2 px-3 text-right text-rose-300" id="auditColDj">Double-Jeopardy</th>
+                  </tr>
+                </thead>
+                <tbody id="budgetEquityAuditBody" class="divide-y divide-slate-800 text-slate-200">
+                  <!-- Populated dynamically from stateData.equityAudit -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
   </main>

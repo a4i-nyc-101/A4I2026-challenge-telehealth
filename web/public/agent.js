@@ -503,15 +503,15 @@ function renderKpis() {
   el.headerSubtitle.textContent = meta.focusArea || 'Internal Decision Console • State Rural Health & Broadband Office';
   el.chatGroundingSub.textContent = `Grounded in ${meta.dataset} • BigQuery ML + NPPES + PLACES`;
 
-  el.statTracts.textContent = summary.totalTracts;
-  el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
+  if (el.statTracts) el.statTracts.textContent = summary.totalTracts;
+  if (el.statTractsSub) el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
 
-  el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
-  el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
+  if (el.statGap) el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
+  if (el.statGapSub) el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
 
-  el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
-  el.statClosures.textContent = summary.closuresCount;
-  el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
+  if (el.statBsl) el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
+  if (el.statClosures) el.statClosures.textContent = summary.closuresCount;
+  if (el.statClosuresSub) el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
 
   el.closuresToggleLabel.textContent = `Closures (${summary.closuresCount})`;
   el.facilitiesToggleLabel.textContent = `Active Clinics (${summary.activeFacilitiesCount})`;
@@ -1351,20 +1351,28 @@ function setLiveAgentMode(url, { persist = true } = {}) {
   if (cleanUrl) {
     appState.agentEndpoint = cleanUrl;
     appState.isLiveAgent = true;
-    el.liveAgentUrl.value = cleanUrl;
-    el.agentModeBadge.textContent = 'Live Agent (Connected)';
-    el.agentModeBadge.className = 'font-semibold text-emerald-400';
-    el.disconnectAgentBtn.classList.remove('hidden');
-    el.agentEndpointHint.textContent = `Routing chat requests to ${cleanUrl} (automatic fallback to BigQuery ML engine on network error).`;
+    if (el.liveAgentUrl) el.liveAgentUrl.value = cleanUrl;
+    if (el.agentModeBadge) {
+      el.agentModeBadge.textContent = 'Live Agent (Connected)';
+      el.agentModeBadge.className = 'font-semibold text-emerald-400';
+    }
+    el.disconnectAgentBtn?.classList.remove('hidden');
+    if (el.agentEndpointHint) {
+      el.agentEndpointHint.textContent = `Routing chat requests to ${cleanUrl} (automatic fallback to BigQuery ML engine on network error).`;
+    }
     if (persist) localStorage.setItem(STORAGE_KEY_AGENT_URL, cleanUrl);
   } else {
     appState.agentEndpoint = '';
     appState.isLiveAgent = false;
-    el.agentModeBadge.textContent = 'BigQuery Grounded (Swap-Ready)';
-    el.agentModeBadge.className = 'font-semibold text-amber-300';
-    el.disconnectAgentBtn.classList.add('hidden');
-    el.agentEndpointHint.textContent =
-      'Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.';
+    if (el.agentModeBadge) {
+      el.agentModeBadge.textContent = 'BigQuery Grounded (Swap-Ready)';
+      el.agentModeBadge.className = 'font-semibold text-amber-300';
+    }
+    el.disconnectAgentBtn?.classList.add('hidden');
+    if (el.agentEndpointHint) {
+      el.agentEndpointHint.textContent =
+        'Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.';
+    }
     if (persist) localStorage.removeItem(STORAGE_KEY_AGENT_URL);
   }
 }
@@ -1578,15 +1586,15 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-el.connectAgentBtn.addEventListener('click', () => {
-  const url = el.liveAgentUrl.value.trim();
+el.connectAgentBtn?.addEventListener('click', () => {
+  const url = el.liveAgentUrl?.value?.trim();
   if (url) {
     setLiveAgentMode(url, { persist: true });
   }
 });
 
-el.disconnectAgentBtn.addEventListener('click', () => {
-  el.liveAgentUrl.value = '';
+el.disconnectAgentBtn?.addEventListener('click', () => {
+  if (el.liveAgentUrl) el.liveAgentUrl.value = '';
   setLiveAgentMode('', { persist: true });
 });
 

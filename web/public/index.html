@@ -33,7 +33,7 @@
             Agent Assistant
           </a>
           <a href="/" id="nav-explorer-link" class="ui-switch-tab active" aria-current="page">
-            Data Explorer
+            Deep Dive Data Explorer
           </a>
         </nav>
 
@@ -193,16 +193,10 @@
         <div class="map-floating-note" id="map-filter-badge">Showing all tracts</div>
       </section>
 
-      <!-- Right Panel: Dual-Tab (Tract Inspector & Policy Assistant) -->
+      <!-- Right Panel: Tract Inspector & BQML Metrics -->
       <aside class="panel inspector-panel" id="inspector-panel">
-        <div class="panel-tab-bar">
-          <button class="panel-tab-btn active" id="btn-tab-inspector" data-panel="inspector">
-            <span>🔬 Deep Metrics &amp; BQML</span>
-          </button>
-          <button class="panel-tab-btn" id="btn-tab-assistant" data-panel="assistant">
-            <span class="assistant-indicator"></span>
-            <span>🩺 Staff Care Navigator</span>
-          </button>
+        <div class="panel-section-title" style="padding: 12px 16px 8px; font-weight: 600; font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; border-b: 1px solid #334155;">
+          🔬 Deep Metrics &amp; BQML Explain
         </div>
 
         <!-- Tab View 1: Tract Inspector -->
@@ -214,71 +208,6 @@
             <div class="tier-summary-list" id="tier-summary-list"></div>
           </div>
           <div class="inspector-content hidden" id="inspector-content"></div>
-        </div>
-
-        <!-- Tab View 2: Policy Assistant & Chat -->
-        <div class="panel-tab-content" id="pane-assistant">
-          <div class="assistant-container">
-            <div class="assistant-header-box">
-              <div class="assistant-title-row">
-                <span class="assistant-avatar" style="background:linear-gradient(135deg, #0284c7, #38bdf8);">CARE</span>
-                <div>
-                  <h3 class="assistant-title">Telehealth Care Navigator</h3>
-                  <p class="assistant-subtitle">Practical Guidance for Telehealth &amp; Clinic Staff</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Frontline Clinical & Operations Action Prompts -->
-            <div class="quick-prompts-wrap">
-              <span class="quick-prompts-label">Staff Scenarios:</span>
-              <div class="quick-prompts-grid">
-                <button class="quick-chip" data-prompt="Which patient communities cannot connect to video visits and need the Mobile Van?">
-                  🚑 Where Will Video Visits Fail?
-                </button>
-                <button class="quick-chip" data-prompt="Compare rural vs urban high-gap tracts. How should clinic staff adjust care pathways?">
-                  🩺 Rural vs. Urban Care Pathways
-                </button>
-                <button class="quick-chip" data-prompt="Run an equity audit on prioritized tracts across audit_* demographic columns.">
-                  ⚖️ Equity &amp; Fairness Check
-                </button>
-                <button class="quick-chip" data-prompt="Draft a patient access and grant memo for clinical leadership.">
-                  📝 Staff Access Memo
-                </button>
-              </div>
-            </div>
-
-            <!-- Chat Message Stream -->
-            <div class="chat-thread" id="chat-thread">
-              <div class="chat-msg chat-msg-bot">
-                <div class="chat-avatar" style="background:#0284c7;">AI</div>
-                <div class="chat-bubble">
-                  Hello! I am your <strong>Telehealth Care &amp; Access Navigator</strong>.
-                  <br/><br/>
-                  I help clinical coordinators and outreach staff know <strong>where video visits will fail</strong>, which patients need <strong>loaner cellular tablets</strong>, and when to dispatch the <strong>Mobile Health Clinic Van</strong>.
-                  <br/><br/>
-                  Click any tract or select a question above to get started.
-                </div>
-              </div>
-            </div>
-
-            <!-- Chat Input Form -->
-            <form class="chat-form" id="chat-form">
-              <input 
-                type="text" 
-                id="chat-input" 
-                class="chat-input-field" 
-                placeholder="Ask about tract barriers, broadband, or interventions…" 
-                autocomplete="off"
-              />
-              <button type="submit" class="chat-submit-btn" id="chat-submit-btn" aria-label="Send message">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="22" y1="2" x2="11" y2="13"></line>
-                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                </svg>
-              </button>
-            </form>
-          </div>
         </div>
       </aside>
     </main>
