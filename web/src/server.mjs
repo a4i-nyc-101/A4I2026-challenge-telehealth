@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { CONFIG, STATE_CATALOG, datasetNameForState, validateStateCode } from './config.mjs';
 import { listDatasets } from './bigquery.mjs';
+import { fetchStateOverview } from './queries.mjs';
 import { generateAssistantResponse } from './assistant.mjs';
 import { TIER_CATALOG, FEATURE_LABELS, computeBudgetAllocation } from './allocation.mjs';
 
