@@ -643,10 +643,10 @@ function renderKpis() {
     const r2 = bqml.evaluation.r2_score;
     const auditTag = bqml.zeroAuditColumnsVerified ? ' · 0 audit_*' : '';
     el.bqmlStatusText.textContent = `BigQuery ML Active (R² ${r2}${auditTag})`;
-    el.bqmlStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+    el.bqmlStatusDot.className = 'app-topbar-status-dot is-live';
   } else {
     el.bqmlStatusText.textContent = `BigQuery Live (${meta.dataset})`;
-    el.bqmlStatusDot.className = 'w-2 h-2 rounded-full bg-sky-400';
+    el.bqmlStatusDot.className = 'app-topbar-status-dot is-info';
   }
 }
 
@@ -708,12 +708,12 @@ function renderTable() {
       : '';
 
     tr.innerHTML = `
-      <td class="p-2.5 font-mono text-slate-200 font-medium whitespace-nowrap">${escapeHtml(t.census_tract_geoid)}${djDot}</td>
-      <td class="p-2.5 text-slate-300">${escapeHtml(t.county_name)} <span class="text-[10px] text-slate-500 block">${escapeHtml(t.rural_urban_context)}</span></td>
-      <td class="p-2.5 font-bold whitespace-nowrap ${gap > 2.0 ? 'text-rose-400' : gap > 0.5 ? 'text-amber-400' : 'text-emerald-400'}">${escapeHtml(fmtPts(gap, 2))}</td>
-      <td class="p-2.5 text-[11px] text-slate-300 font-mono">${escapeHtml(topDriverDisplay(t))}</td>
-      <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] border whitespace-nowrap ${tierStyle.badgeClass}">${escapeHtml(t.intervention_short || tierStyle.short)}</span></td>
-      <td class="p-2.5 text-center"><button type="button" class="text-blue-400 hover:text-blue-300 text-[11px] font-semibold query-tract-btn" data-geoid="${escapeHtml(t.census_tract_geoid)}">Audit</button></td>
+      <td class="p-2 font-mono text-slate-200 font-medium whitespace-nowrap">${escapeHtml(t.census_tract_geoid)}${djDot}</td>
+      <td class="p-2 text-slate-300">${escapeHtml(t.county_name)} <span class="text-[10px] text-slate-500 block">${escapeHtml(t.rural_urban_context)}</span></td>
+      <td class="p-2 font-bold whitespace-nowrap ${gap > 2.0 ? 'text-rose-400' : gap > 0.5 ? 'text-amber-400' : 'text-emerald-400'}">${escapeHtml(fmtPts(gap, 2))}</td>
+      <td class="p-2 text-[11px] text-slate-300 font-mono">${escapeHtml(topDriverDisplay(t))}</td>
+      <td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${tierStyle.badgeClass}">${escapeHtml(t.intervention_short || tierStyle.short)}</span></td>
+      <td class="p-2 text-center"><button type="button" class="text-blue-400 hover:text-blue-300 text-[11px] font-semibold query-tract-btn" data-geoid="${escapeHtml(t.census_tract_geoid)}">Audit</button></td>
     `;
 
     tr.addEventListener('click', (e) => {
@@ -875,7 +875,7 @@ function renderBudgetAllocation(plan) {
       <td class="p-2 text-slate-500 font-mono align-top">${idx + 1}</td>
       <td class="p-2 align-top">
         <div class="font-mono text-slate-200 font-medium">Tract ${escapeHtml(item.census_tract_geoid)} <span class="font-sans text-slate-400">· ${escapeHtml(item.county_name)}</span></div>
-        <div class="text-[10.5px] text-slate-400 truncate max-w-[270px]" title="${escapeHtml(item.top_driver || '')}">${escapeHtml(item.top_driver || '')}</div>
+        <div class="text-[10.5px] text-slate-400 truncate max-w-[200px]" title="${escapeHtml(item.top_driver || '')}">${escapeHtml(item.top_driver || '')}</div>
       </td>
       <td class="p-2 align-top"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${style.badgeClass}">${escapeHtml(style.short)}</span></td>
       <td class="p-2 text-right font-mono font-semibold text-emerald-300 align-top whitespace-nowrap">${escapeHtml(fmtUsd(item.unit_cost_usd))}</td>

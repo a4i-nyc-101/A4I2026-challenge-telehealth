@@ -180,11 +180,14 @@ const tractPropsByGeoid = new Map();
 // DOM refs
 const el = {
   stateSelect: document.getElementById('state-select'),
+  statePilotBadge: document.getElementById('state-pilot-badge'),
   navAgentLink: document.getElementById('nav-agent-link'),
   navExplorerLink: document.getElementById('nav-explorer-link'),
   stateFocusSub: document.getElementById('state-focus-subtitle'),
   auditGuardPill: document.getElementById('audit-guard-pill'),
   auditGuardText: document.getElementById('audit-guard-text'),
+  bqSourcePill: document.getElementById('bq-source-pill'),
+  bqStatusDot: document.getElementById('bq-status-dot'),
   bqSourceText: document.getElementById('bq-source-text'),
   refreshBtn: document.getElementById('refresh-btn'),
   kpiTracts: document.getElementById('kpi-tracts'),
@@ -652,10 +655,28 @@ function updateMapSources({ fit = false } = {}) {
 
 function renderKpis() {
   const { summary, meta, bqml } = state.data;
+  if (el.statePilotBadge) {
+    el.statePilotBadge.textContent = `${meta.name || meta.code} (${meta.code})`;
+  }
   el.stateFocusSub.textContent = meta.focusArea || `${meta.name} (${meta.dataset})`;
-  el.bqSourceText.textContent = `${meta.projectId}.${meta.dataset}`;
 
-  if (bqml?.zeroAuditColumnsVerified) {
+  if (bqml?.evaluation) {
+    const r2 = bqml.evaluation.r2_score;
+    const auditTag = bqml.zeroAuditColumnsVerified ? ' · 0 audit_*' : '';
+    el.bqSourceText.textContent = `BigQuery ML Active (R² ${r2}${auditTag})`;
+    if (el.bqStatusDot) el.bqStatusDot.className = 'app-topbar-status-dot is-live';
+  } else {
+    el.bqSourceText.textContent = `BigQuery Live (${meta.dataset})`;
+    if (el.bqStatusDot) el.bqStatusDot.className = 'app-topbar-status-dot is-info';
+  }
+  if (el.bqSourcePill) {
+    const auditNote = bqml?.zeroAuditColumnsVerified
+      ? ` · Verified 0 audit_* cols (${bqml.trainedFeatures?.length || 9} structural inputs)`
+      : '';
+    el.bqSourcePill.title = `${meta.projectId}.${meta.dataset}${auditNote}`;
+  }
+
+  if (el.auditGuardText && bqml?.zeroAuditColumnsVerified) {
     el.auditGuardText.textContent = `Verified: 0 audit_* cols in BQML (${bqml.trainedFeatures?.length || 9} structural inputs)`;
   }
 
