@@ -179,12 +179,11 @@ describe('Mobile-ready Cloud Run API', () => {
     assert.match(text, /openapi: 3\.1\.0/);
   });
 
-  it('serves all three UI entry points: / (Data Explorer), /console (Executive Console), and /agent (Agent Assistant)', async () => {
+  it('serves UI entry points: / (Data Explorer) and /agent (Agent Assistant with Budget Allocator)', async () => {
     const explorerRes = await fetch(`${baseUrl}/`);
     assert.equal(explorerRes.status, 200);
     const explorerHtml = await explorerRes.text();
     assert.match(explorerHtml, /href="\/agent"/);
-    assert.match(explorerHtml, /href="\/console"/);
 
     const explorerAliasRes = await fetch(`${baseUrl}/explorer`);
     assert.equal(explorerAliasRes.status, 200);
@@ -199,11 +198,10 @@ describe('Mobile-ready Cloud Run API', () => {
     const agentRes = await fetch(`${baseUrl}/agent`);
     assert.equal(agentRes.status, 200);
     const agentHtml = await agentRes.text();
-    assert.match(agentHtml, /Telehealth Policy Agent/);
+    assert.match(agentHtml, /Telehealth &amp; Connectivity Equity Assistant/);
     assert.match(agentHtml, /Budget Allocator/);
     assert.match(agentHtml, /id="budgetSlider"/);
     assert.match(agentHtml, /src="\/agent\.js"/);
-    assert.match(agentHtml, /href="\/console"/);
     assert.match(agentHtml, /href="\/"/);
 
     const agentSlashRes = await fetch(`${baseUrl}/agent/`);
