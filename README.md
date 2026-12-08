@@ -415,13 +415,24 @@ flowchart LR
 
 ### Model Training Code (BigQuery ML — Section 13 Compliant)
 
-All model training lives in BigQuery ML SQL (no local Python training loop):
+All model training lives in BigQuery ML SQL (no local Python training loop) and uses a **deterministic stratified 80/20 `CUSTOM` split** (`is_eval` partitioned by `rural_urban_context` via `FARM_FINGERPRINT(census_tract_geoid)`) so `ML.EVALUATE` reports true held-out validation metrics even on 43–101 tract state datasets where `AUTO_SPLIT` skips splitting:
 
-- **[`sql/bqml_pipeline.sql`](sql/bqml_pipeline.sql)** — Canonical parameterized Section 13 template defining `v_tract_training_features` (exact 9 leakage-free, collinearity-free, race-free features) and `CREATE OR REPLACE MODEL ... checkup_gap_model` (`LINEAR_REG`, `l2_reg = 0.1`, `enable_global_explain = TRUE`). Executed across all 6 states via:
+- **[`sql/bqml_pipeline.sql`](sql/bqml_pipeline.sql)** — Canonical parameterized Section 13 template defining `v_tract_training_features` (exact 9 leakage-free, collinearity-free, race-free features + `is_eval`) and the production model `checkup_gap_model` (`LINEAR_REG`, `l2_reg = 0.1`, `enable_global_explain = TRUE`). Executed across all 6 states via:
   ```bash
   bash scripts/load_all_states.sh --with-bqml
   ```
-- **[`sql/01_training_view.sql`](sql/01_training_view.sql)** & **[`sql/02_train_and_evaluate.sql`](sql/02_train_and_evaluate.sql)** — Standalone step-by-step equivalents aligned 1:1 with `bqml_pipeline.sql`, plus `ML.FEATURE_INFO` hygiene verification, `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, `ML.EXPLAIN_PREDICT`, and side-by-side Top-15 vs. Statewide Baseline Equity Audit SQL.
+- **[`sql/01_training_view.sql`](sql/01_training_view.sql)** & **[`sql/02_train_and_evaluate.sql`](sql/02_train_and_evaluate.sql)** — Standalone step-by-step equivalents aligned 1:1 with `bqml_pipeline.sql`, plus split-balance check, `ML.FEATURE_INFO` hygiene verification, `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, `ML.EXPLAIN_PREDICT`, and side-by-side Top-15 vs. Statewide Baseline Equity Audit SQL.
+- **[`sql/03_candidate_models.sql`](sql/03_candidate_models.sql)** — Benchmarks three candidate model families on the **exact same 80/20 stratified holdout**:
+  1. `checkup_gap_model` — Ridge `LINEAR_REG` (`l2_reg = 0.1`, **production**)
+  2. `checkup_gap_model_elastic` — Elastic Net `LINEAR_REG` (`l1_reg = 0.1`, `l2_reg = 0.1`)
+  3. `checkup_gap_model_boosted_tree` — Shallow regularized `BOOSTED_TREE_REGRESSOR` (`max_tree_depth = 2`, `subsample = 0.8`, `l2_reg = 1.0`, `min_tree_child_weight = 3`, `max_iterations = 20`, `early_stop = FALSE`)
+
+  Run for one state (`MS` default) or across all 6 states:
+  ```bash
+  bash scripts/train_candidates.sh MS               # benchmark one state & print RMSE leaderboard
+  bash scripts/load_all_states.sh --with-candidates # load + benchmark all 6 states
+  ```
+  Both `web/src/queries.mjs` (`bqml.candidateModels`) and `agent/bq_tools.py` (`get_model_evaluation().candidate_models`) auto-detect trained candidate models and surface their side-by-side held-out metrics.
 
 **Verified Section 13 hygiene rules:**
 1. Excludes `routine_checkup_within_1yr_pct` and `state_mean_checkup_pct` (prevents algebraic `R^2 = 1.0` target leakage).
@@ -439,11 +450,13 @@ data/*.parquet                                    Pre-staged 6-state GeoParquet 
 notebooks/c_telehealth_01_load_explore.ipynb      Step 1: Load, explore, validate all 5 tables + Section 13 BQML spec.
 notebooks/c_telehealth_90_publish_snapshot.ipynb  Maintainers only (publishes snapshots to Cloud Storage).
 scripts/load.sh                                   Single-state BigQuery loader into `a4i_telehealth`.
-scripts/load_all_states.sh                        Multi-state loader (`a4i_telehealth_<state>`) + `--with-bqml` trainer.
-scripts/README.md                                 Usage and verification notes for loader scripts.
-sql/bqml_pipeline.sql                             Canonical Section 13 parameterized BQML view & model DDL.
-sql/01_training_view.sql                          Standalone Section 13 `v_tract_training_features` view DDL.
-sql/02_train_and_evaluate.sql                     Standalone Section 13 training, hygiene check, eval, explain & audit SQL.
+scripts/load_all_states.sh                        Multi-state loader (`a4i_telehealth_<state>`) + `--with-bqml` / `--with-candidates`.
+scripts/train_candidates.sh                       Single-state runner for the 3-model Section 13 candidate benchmark & leaderboard.
+scripts/README.md                                 Usage and verification notes for loader and training scripts.
+sql/bqml_pipeline.sql                             Canonical Section 13 parameterized BQML view (`is_eval` split) & production model DDL.
+sql/01_training_view.sql                          Standalone Section 13 `v_tract_training_features` view DDL with 80/20 stratified split.
+sql/02_train_and_evaluate.sql                     Standalone Section 13 training, split check, hygiene check, eval, explain & audit SQL.
+sql/03_candidate_models.sql                       3-candidate benchmark (Ridge, Elastic Net, shallow Boosted Tree) + `ML.EVALUATE` leaderboard.
 agent/bq_tools.py                                 BigQuery ML tools (`build_intervention_plan`, `get_model_evaluation`, `inspect_state_data`).
 agent/rules.py                                    Attribution-driven intervention matching + Double-Jeopardy guardrails.
 agent/README.md                                   Agent implementation guide and remaining ADK/MCP checklist.

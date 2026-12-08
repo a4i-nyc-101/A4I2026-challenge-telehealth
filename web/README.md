@@ -5,8 +5,8 @@ Interactive geospatial, BigQuery ML explainability, and Equity Audit web applica
 ## Architecture
 
 - **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`, `src/allocation.mjs`, `src/config.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_SIMPLIFY`, `ST_DISTANCE`, spatial facility/closure joins) with gzip compression, `ETag`/`304` HTTP caching, CORS, versioned `/api/v1/*` mobile endpoints, shared budget allocation (`POST /api/v1/states/:code/allocate`), OpenAPI 3.1 contract (`openapi.yaml`), and 5-minute TTL caching.
-- **Section 13 BigQuery ML Integration**: Automatically detects `checkup_gap_model` in each state's dataset (trained via `bash scripts/load_all_states.sh --with-bqml` using `sql/bqml_pipeline.sql`) and queries:
-  - `ML.EVALUATE` (MAE, RMSE, $R^2$, explained variance)
+- **Section 13 BigQuery ML Integration**: Automatically detects `checkup_gap_model` (plus optional candidate benchmark models `checkup_gap_model_elastic` and `checkup_gap_model_boosted_tree` trained on the same stratified 80/20 `CUSTOM` split) and queries:
+  - `ML.EVALUATE` (held-out MAE, RMSE, $R^2$, explained variance, plus `bqml.candidateModels` leaderboard)
   - `ML.GLOBAL_EXPLAIN` (statewide driver ranking)
   - `ML.EXPLAIN_PREDICT` (`top_k_features = 4` per census tract, feeding both tract-level attribution-driven intervention matching and the 3-track Option A vs. Option B decision lenses)
   - `ML.FEATURE_INFO` (programmatic verification of zero `audit_*` demographic columns and zero leakage/collinear columns)
@@ -18,7 +18,8 @@ Interactive geospatial, BigQuery ML explainability, and Equity Audit web applica
 From the repo root, load all 6 starter state datasets and train the Section 13 `checkup_gap_model` in each:
 
 ```bash
-bash scripts/load_all_states.sh --with-bqml
+bash scripts/load_all_states.sh --with-bqml        # production Ridge model across all 6 states
+bash scripts/train_candidates.sh MS                # optional: benchmark Elastic Net & Boosted Tree on MS
 ```
 
 ## Run Locally
