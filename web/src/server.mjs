@@ -185,6 +185,7 @@ const server = http.createServer(async (req, res) => {
         projectId: CONFIG.projectId,
         bqLocation: CONFIG.bqLocation,
         datasetPrefix: CONFIG.datasetPrefix,
+        googleMapsApiKey: CONFIG.googleMapsApiKey,
         defaultState: states.some((s) => s.code === CONFIG.defaultState)
           ? CONFIG.defaultState
           : states[0]?.code || CONFIG.defaultState,

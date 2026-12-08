@@ -13,11 +13,187 @@ function assertSafeIdentifier(id, label) {
   return id;
 }
 
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
 /**
- * Rule-based intervention matching aligned with the A4I Telehealth Equity challenge.
- * Clearly separates double-jeopardy offline deserts from wireline, device, and clinic gaps.
+ * Evaluates the 3 Hackathon Track Lenses (Option A vs. Option B + Confidence 50-98%)
+ * combining empirical rates, spatial distances, and BQML attributions when available.
  */
-function classifyIntervention(t) {
+function evaluateThreeTracks(t, bqml) {
+  const unserved = t.unserved_bsl_share ?? 0;
+  const noNet = t.no_internet_share ?? 0;
+  const cellOnly = t.cellular_only_share ?? 0;
+  const noDev = t.no_device_share ?? 0;
+  const noVeh = t.no_vehicle_rate ?? t.no_vehicle_share ?? 0;
+  const uninsured = t.uninsured_adults_pct ?? 0;
+  const poverty = t.poverty_rate ?? 0;
+  const safetyKm = t.nearest_safety_net_km ?? 0;
+  const closureKm = t.nearest_closure_km ?? 999;
+  const predGap = bqml?.predicted_checkup_gap_pct_pts ?? t.checkup_gap_pct_pts ?? 0;
+
+  // Map BQML local feature attributions if present
+  const attr = {};
+  for (const item of bqml?.top_feature_attributions || []) {
+    attr[item.feature] = Math.abs(Number(item.attribution) || 0);
+  }
+
+  // Track 1 (After a closure): Option A = Virtual Triage Absorption | Option B = Urgent Post-Closure Physical Triage
+  const closureProximity = closureKm <= 25 ? (25 - closureKm) / 25 : 0;
+  const t1ScoreB =
+    closureProximity * 1.35 +
+    (unserved / 0.25) * 0.7 +
+    (noVeh / 0.14) * 0.6 +
+    Math.max(0, predGap) * 0.18 +
+    (attr.unserved_bsl_share || 0) * 0.5;
+  const t1ScoreA =
+    (closureKm > 25 ? 0.9 : 0.25) +
+    ((1 - unserved) * 0.8) +
+    (cellOnly / 0.18) * 0.4 +
+    ((1 - noVeh) * 0.35);
+  const t1ProbB = t1ScoreB / (t1ScoreB + t1ScoreA || 1);
+  const track1Choice = t1ProbB >= 0.5 ? 'B' : 'A';
+  const track1Conf = Math.round(clamp(50 + Math.abs(t1ProbB - 0.5) * 96, 51, 98));
+
+  // Track 2 (Grant cycle): Option A = Broadband Wireline Buildout | Option B = Cellular Tablet Loaner Kits
+  const t2ScoreA =
+    (unserved / 0.2) * 1.25 +
+    ((t.isp_provider_count ?? 3) <= 2 ? 0.35 : 0) +
+    (attr.unserved_bsl_share || 0) * 0.9;
+  const t2ScoreB =
+    ((cellOnly / 0.16) * 0.75 + (noDev / 0.11) * 0.75) * (unserved < 0.25 ? 1.15 : 0.65) +
+    ((attr.cellular_only_share || 0) + (attr.no_device_share || 0)) * 0.9;
+  const t2ProbA = t2ScoreA / (t2ScoreA + t2ScoreB || 1);
+  const track2Choice = t2ProbA >= 0.5 ? 'A' : 'B';
+  const track2Conf = Math.round(clamp(50 + Math.abs(t2ProbA - 0.5) * 96, 51, 98));
+
+  // Track 3 (FQHC operating year): Option A = Fixed Telehealth Kiosks | Option B = Weekly Mobile Van ("Wheels")
+  const t3ScoreB =
+    (unserved / 0.22) * 0.9 +
+    (noVeh / 0.13) * 0.85 +
+    (safetyKm / 15) * 0.85 +
+    (noNet / 0.18) * 0.5 +
+    ((attr.no_vehicle_share || 0) + (attr.nearest_safety_net_km || 0)) * 0.8;
+  const t3ScoreA =
+    (safetyKm < 12 ? 0.85 : 0.25) +
+    (uninsured / 0.16) * 0.6 +
+    (poverty / 0.28) * 0.45 +
+    ((1 - unserved) * 0.55) +
+    (attr.uninsured_adults_pct || 0) * 0.6;
+  const t3ProbB = t3ScoreB / (t3ScoreB + t3ScoreA || 1);
+  const track3Choice = t3ProbB >= 0.5 ? 'B' : 'A';
+  const track3Conf = Math.round(clamp(50 + Math.abs(t3ProbB - 0.5) * 96, 51, 98));
+
+  return {
+    track1_choice: track1Choice,
+    track1_label: track1Choice === 'B' ? 'Option B: Post-Closure Physical Triage' : 'Option A: Virtual Care Absorption',
+    track1_conf: track1Conf,
+    track2_choice: track2Choice,
+    track2_label: track2Choice === 'A' ? 'Option A: Wireline Broadband Buildout' : 'Option B: Cellular Tablet Loaner Kits',
+    track2_conf: track2Conf,
+    track3_choice: track3Choice,
+    track3_label: track3Choice === 'B' ? 'Option B: Weekly Mobile Van (Wheels)' : 'Option A: FQHC / Library Telehealth Kiosk',
+    track3_conf: track3Conf,
+  };
+}
+
+function buildCountyDecisions(tracts) {
+  const byCounty = new Map();
+  for (const t of tracts) {
+    if (!byCounty.has(t.county_name)) byCounty.set(t.county_name, []);
+    byCounty.get(t.county_name).push(t);
+  }
+
+  const summarizeTrack = (rows, choiceKey, confKey, labelA, labelB) => {
+    let popA = 0;
+    let popB = 0;
+    let countA = 0;
+    let countB = 0;
+    let weightedConfSum = 0;
+    let totalPop = 0;
+
+    for (const r of rows) {
+      const pop = Math.max(1, r.total_population || 1);
+      totalPop += pop;
+      if (r[choiceKey] === 'A') {
+        popA += pop;
+        countA += 1;
+      } else {
+        popB += pop;
+        countB += 1;
+      }
+      weightedConfSum += (r[confKey] || 50) * pop;
+    }
+
+    const winner = popA >= popB ? 'A' : 'B';
+    const consensusShare = (winner === 'A' ? popA : popB) / (totalPop || 1);
+    const avgTractConf = weightedConfSum / (totalPop || 1);
+    // Combine tract-level attribution margin with within-county population consensus
+    const confidence = Math.round(clamp(avgTractConf * 0.55 + consensusShare * 100 * 0.45, 51, 98));
+
+    return {
+      winner,
+      recommendation: winner === 'A' ? labelA : labelB,
+      confidence,
+      tractsA: countA,
+      tractsB: countB,
+      consensusPct: Math.round(consensusShare * 100),
+    };
+  };
+
+  return [...byCounty.entries()]
+    .map(([countyName, rows]) => ({
+      countyName,
+      context: rows[0]?.rural_urban_context || 'Rural',
+      tractCount: rows.length,
+      totalPopulation: rows.reduce((s, r) => s + (r.total_population || 0), 0),
+      avgActualGap: Number(mean(rows, (r) => r.checkup_gap_pct_pts).toFixed(2)),
+      avgPredictedGap: Number(mean(rows, (r) => r.bqml_predicted_gap ?? r.checkup_gap_pct_pts).toFixed(2)),
+      closuresWithin25km: Math.max(0, ...rows.map((r) => r.closures_within_25km || 0)),
+      track1: summarizeTrack(
+        rows,
+        'track1_choice',
+        'track1_conf',
+        'Option A: Virtual Care Absorption',
+        'Option B: Post-Closure Physical Triage'
+      ),
+      track2: summarizeTrack(
+        rows,
+        'track2_choice',
+        'track2_conf',
+        'Option A: Wireline Broadband Buildout',
+        'Option B: Cellular Tablet Loaner Kits'
+      ),
+      track3: summarizeTrack(
+        rows,
+        'track3_choice',
+        'track3_conf',
+        'Option A: Telehealth Kiosks',
+        'Option B: Weekly Mobile Van (Wheels)'
+      ),
+    }))
+    .sort((a, b) => b.avgPredictedGap - a.avgPredictedGap);
+}
+
+const FEATURE_BARRIER_LABELS = {
+  unserved_bsl_share: 'Unserved Broadband (<25/3 Mbps)',
+  no_internet_share: 'No Home Internet',
+  cellular_only_share: 'Cellular-Data-Only Households',
+  no_device_share: 'No Home Computing Device',
+  uninsured_adults_pct: 'Uninsured Adults',
+  poverty_rate: 'Household Poverty',
+  no_vehicle_share: 'Zero-Vehicle Isolation',
+  nearest_safety_net_km: 'Distance to Safety-Net Clinic',
+  rural_urban_context: 'Rural Geographic Isolation',
+};
+
+/**
+ * Attribution-driven intervention matching aligned with Section 13 of the A4I notebook.
+ * Combines live `ML.EXPLAIN_PREDICT` top feature attributions (when present) with
+ * hard infrastructure and double-jeopardy guardrails.
+ */
+function classifyIntervention(t, bqml = null) {
   const unserved = t.unserved_bsl_share ?? 0;
   const noNet = t.no_internet_share ?? 0;
   const cellOnly = t.cellular_only_share ?? 0;
@@ -25,15 +201,35 @@ function classifyIntervention(t) {
   const noVeh = t.no_vehicle_share ?? 0;
   const safetyNetKm = t.nearest_safety_net_km ?? 0;
   const closureKm = t.nearest_closure_km ?? 999;
-  const isRural = t.rural_urban_context === 'Rural';
+
+  // Parse positive BQML local feature attributions pushing predicted checkup gap upward
+  const signedAttrs = (bqml?.top_feature_attributions || [])
+    .map((item) => ({
+      feature: item.feature,
+      attribution: Number(item.attribution) || 0,
+    }))
+    .sort((a, b) => b.attribution - a.attribution);
+  const topPositiveAttr = signedAttrs.find((a) => a.attribution > 0) || null;
+  const sumPos = (keys) =>
+    signedAttrs
+      .filter((a) => keys.includes(a.feature) && a.attribution > 0)
+      .reduce((acc, a) => acc + a.attribution, 0);
+
+  const wirelineAttr = sumPos(['unserved_bsl_share', 'no_internet_share']);
+  const deviceAttr = sumPos(['no_device_share', 'cellular_only_share']);
+  const physicalAttr = sumPos(['nearest_safety_net_km', 'no_vehicle_share']);
+
+  const driverPrefix = topPositiveAttr
+    ? `BQML top driver: ${FEATURE_BARRIER_LABELS[topPositiveAttr.feature] || topPositiveAttr.feature} (+${topPositiveAttr.attribution.toFixed(2)} pts). `
+    : '';
 
   // Double-jeopardy offline desert: severe connectivity deficit + physical/transport isolation
   const isOfflineDesert =
     unserved >= 0.24 &&
     (noNet >= 0.15 || noDev >= 0.11) &&
-    (safetyNetKm >= 15 || (closureKm <= 25 && noVeh >= 0.10));
+    (safetyNetKm >= 15 || (closureKm <= 25 && noVeh >= 0.10) || (physicalAttr > 0 && noVeh >= 0.12));
 
-  // Determine top structural barrier for plain-English attribution
+  // Fallback empirical ranking when BQML attributions are unavailable or all non-positive
   const barrierCandidates = [
     { key: 'unserved_bsl_share', label: 'Unserved Broadband (<25/3 Mbps)', value: unserved, threshold: 0.15 },
     { key: 'no_internet_share', label: 'No Home Internet', value: noNet, threshold: 0.14 },
@@ -44,7 +240,9 @@ function classifyIntervention(t) {
     { key: 'no_vehicle_share', label: 'Zero-Vehicle Isolation', value: noVeh, threshold: 0.1 },
   ].sort((a, b) => b.value / b.threshold - a.value / a.threshold);
 
-  const primaryBarrier = barrierCandidates[0]?.label || 'Mixed Access Barriers';
+  const primaryBarrier = topPositiveAttr
+    ? FEATURE_BARRIER_LABELS[topPositiveAttr.feature] || topPositiveAttr.feature
+    : barrierCandidates[0]?.label || 'Mixed Access Barriers';
 
   if (isOfflineDesert) {
     return {
@@ -53,40 +251,46 @@ function classifyIntervention(t) {
       shortLabel: 'Mobile Clinic Van',
       isDoubleJeopardy: true,
       primaryBarrier,
-      rationale: `Double-jeopardy offline desert: ${(unserved * 100).toFixed(1)}% unserved BSLs and ${(noNet * 100).toFixed(1)}% without home internet, paired with ${safetyNetKm.toFixed(1)} km to nearest safety-net clinic${closureKm <= 25 ? ` and a 10-yr closure ${closureKm.toFixed(1)} km away` : ''}. Video-only care will fail without physical outreach.`,
+      rationale: `${driverPrefix}Double-jeopardy offline desert: ${(unserved * 100).toFixed(1)}% unserved BSLs and ${(noNet * 100).toFixed(1)}% without home internet, paired with ${safetyNetKm.toFixed(1)} km to nearest safety-net clinic${closureKm <= 25 ? ` and a 10-yr closure ${closureKm.toFixed(1)} km away` : ''}. Video-only care will fail without physical outreach.`,
     };
   }
 
-  if (unserved >= 0.18) {
+  if (unserved >= 0.18 || (wirelineAttr > deviceAttr && wirelineAttr > 0 && unserved >= 0.14)) {
     return {
       tier: 'wireline_subsidy',
       label: 'Fixed-Broadband Last-Mile Subsidy',
       shortLabel: 'Wireline Subsidy',
       isDoubleJeopardy: false,
       primaryBarrier,
-      rationale: `${(unserved * 100).toFixed(1)}% of locations lack 25/3 Mbps wireline broadband (${t.unserved_bsl_under_25_3_count} unserved BSLs, ${t.isp_provider_count} ISPs). Infrastructure buildout is needed before video visits can work reliably.`,
+      rationale: `${driverPrefix}${(unserved * 100).toFixed(1)}% of locations lack 25/3 Mbps wireline broadband (${t.unserved_bsl_under_25_3_count} unserved BSLs, ${t.isp_provider_count} ISPs). Infrastructure buildout is needed before video visits can work reliably.`,
     };
   }
 
-  if ((cellOnly >= 0.14 || noDev >= 0.09) && unserved < 0.18) {
+  if (
+    unserved < 0.18 &&
+    (cellOnly >= 0.14 ||
+      noDev >= 0.09 ||
+      (deviceAttr > wirelineAttr && deviceAttr > 0 && (cellOnly >= 0.10 || noDev >= 0.07)))
+  ) {
     return {
       tier: 'tablet_kit',
       label: 'Cellular-Enabled Tablet Lending Kits',
       shortLabel: 'Cellular Tablet Kits',
       isDoubleJeopardy: false,
       primaryBarrier,
-      rationale: `Adequate signal footprint (${(unserved * 100).toFixed(1)}% unserved BSLs), but ${(cellOnly * 100).toFixed(1)}% rely on cellular-only plans and ${(noDev * 100).toFixed(1)}% lack a computing device. Lending cellular tablets bridges the screen gap quickly.`,
+      rationale: `${driverPrefix}Adequate signal footprint (${(unserved * 100).toFixed(1)}% unserved BSLs), but ${(cellOnly * 100).toFixed(1)}% rely on cellular-only plans and ${(noDev * 100).toFixed(1)}% lack a computing device. Lending cellular tablets bridges the screen gap quickly.`,
     };
   }
 
-  if (t.checkup_gap_pct_pts > 0.5 || noNet >= 0.12 || (t.uninsured_adults_pct ?? 0) >= 0.15) {
+  const effectiveGap = bqml?.predicted_checkup_gap_pct_pts ?? t.checkup_gap_pct_pts ?? 0;
+  if (effectiveGap > 0.5 || t.checkup_gap_pct_pts > 0.5 || noNet >= 0.12 || (t.uninsured_adults_pct ?? 0) >= 0.15) {
     return {
       tier: 'telehealth_kiosk',
       label: 'Community Telehealth Kiosk (Library / FQHC)',
       shortLabel: 'Telehealth Kiosk',
       isDoubleJeopardy: false,
       primaryBarrier,
-      rationale: `Checkup gap of ${t.checkup_gap_pct_pts >= 0 ? '+' : ''}${t.checkup_gap_pct_pts.toFixed(2)} pts with ${((t.uninsured_adults_pct ?? 0) * 100).toFixed(1)}% uninsured and ${(noNet * 100).toFixed(1)}% offline households. Placing assisted telehealth kiosks at local anchor sites lowers cost and digital literacy friction.`,
+      rationale: `${driverPrefix}Checkup gap of ${t.checkup_gap_pct_pts >= 0 ? '+' : ''}${t.checkup_gap_pct_pts.toFixed(2)} pts with ${((t.uninsured_adults_pct ?? 0) * 100).toFixed(1)}% uninsured and ${(noNet * 100).toFixed(1)}% offline households. Placing assisted telehealth kiosks at local anchor sites lowers cost and digital literacy friction.`,
     };
   }
 
@@ -96,7 +300,7 @@ function classifyIntervention(t) {
     shortLabel: 'Baseline Monitor',
     isDoubleJeopardy: false,
     primaryBarrier,
-    rationale: `Performs near or above state checkup baseline (${t.checkup_gap_pct_pts >= 0 ? '+' : ''}${t.checkup_gap_pct_pts.toFixed(2)} pts) with moderate connectivity. Focus on preventive outreach and chronic-care navigation.`,
+    rationale: `${driverPrefix}Performs near or above state checkup baseline (${t.checkup_gap_pct_pts >= 0 ? '+' : ''}${t.checkup_gap_pct_pts.toFixed(2)} pts) with moderate connectivity. Focus on preventive outreach and chronic-care navigation.`,
   };
 }
 
@@ -172,11 +376,27 @@ async function tryFetchBqmlBundle(project, dataset) {
       )
     `;
 
-    const [evalRes, globalRes, explainRes] = await Promise.all([
+    const featureInfoSql = `
+      SELECT input AS feature_name
+      FROM ML.FEATURE_INFO(MODEL \`${project}.${dataset}.checkup_gap_model\`)
+      ORDER BY input
+    `;
+
+    const [evalRes, globalRes, explainRes, featureInfoRes] = await Promise.all([
       runQuery(evalSql, { projectId: project }),
       runQuery(globalSql, { projectId: project }),
       runQuery(explainSql, { projectId: project }),
+      runQuery(featureInfoSql, { projectId: project }),
     ]);
+
+    const trainedFeatures = (featureInfoRes.rows || []).map((r) => r.feature_name);
+    const auditColsPresent = trainedFeatures.filter((f) => f.startsWith('audit_'));
+    const leakageCols = new Set([
+      'routine_checkup_within_1yr_pct',
+      'state_mean_checkup_pct',
+      'satellite_only_bsl_count',
+    ]);
+    const leakageColsPresent = trainedFeatures.filter((f) => leakageCols.has(f));
 
     const perTract = new Map();
     for (const row of explainRes.rows) {
@@ -191,6 +411,9 @@ async function tryFetchBqmlBundle(project, dataset) {
       modelType: 'LINEAR_REG (L2=0.1, ENABLE_GLOBAL_EXPLAIN=TRUE)',
       evaluation: evalRes.rows[0] || null,
       globalExplain: globalRes.rows || [],
+      trainedFeatures,
+      zeroAuditColumnsVerified: auditColsPresent.length === 0,
+      zeroLeakageColumnsVerified: leakageColsPresent.length === 0,
       excludedForHygiene: [
         'routine_checkup_within_1yr_pct (target leakage)',
         'state_mean_checkup_pct (target leakage)',
@@ -353,8 +576,9 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
 
   for (const row of tractsRes.rows) {
     const { tract_geojson, ...props } = row;
-    const plan = classifyIntervention(props);
     const bqml = bqmlBundle?.perTract?.get(props.census_tract_geoid) || null;
+    const plan = classifyIntervention(props, bqml);
+    const trackEval = evaluateThreeTracks(props, bqml);
     const predictedGap = bqml?.predicted_checkup_gap_pct_pts ?? null;
     const residual =
       predictedGap != null && props.checkup_gap_pct_pts != null
@@ -372,6 +596,7 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
       bqml_predicted_gap: predictedGap,
       bqml_residual: residual,
       bqml_top_attributions: bqml?.top_feature_attributions ?? null,
+      ...trackEval,
     };
 
     tracts.push(enriched);
@@ -431,6 +656,9 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
           modelType: bqmlBundle.modelType,
           evaluation: bqmlBundle.evaluation,
           globalExplain: bqmlBundle.globalExplain,
+          trainedFeatures: bqmlBundle.trainedFeatures,
+          zeroAuditColumnsVerified: bqmlBundle.zeroAuditColumnsVerified,
+          zeroLeakageColumnsVerified: bqmlBundle.zeroLeakageColumnsVerified,
           excludedForHygiene: bqmlBundle.excludedForHygiene,
         }
       : null,
@@ -460,6 +688,7 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
       closures: closuresRes.rows[0]?.data_provenance || 'UNC Sheps Center + Deactivated CMS Type-2 NPIs',
     },
     equityAudit: buildEquityAudit(tracts),
+    countyDecisions: buildCountyDecisions(tracts),
     tractsGeoJson: {
       type: 'FeatureCollection',
       features: geoFeatures,

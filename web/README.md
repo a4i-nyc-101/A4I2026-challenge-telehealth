@@ -4,9 +4,9 @@ Interactive geospatial and equity-audit web application backed live by BigQuery 
 
 ## Architecture
 
-- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_DISTANCE`, spatial joins, and optional `ML.EXPLAIN_PREDICT` auto-detection if `checkup_gap_model` exists in a state's dataset).
-- **Frontend (`public/`)**: MapLibre GL JS multi-layer choropleth + facility/closure overlays, interactive tract barrier inspector, sortable priority allocation table with CSV export, post-output Equity Audit comparison (`audit_*`), and barrier-vs-checkup-gap scatter explorer.
-- **Auth**: Automatically uses the **Cloud Run Metadata Server** in production and falls back to local `gcloud auth print-access-token` during local development.
+- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_DISTANCE`, spatial joins, `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, `ML.EXPLAIN_PREDICT`, and `ML.FEATURE_INFO` verification proving **0 `audit_*` demographic columns** in `CREATE MODEL`).
+- **Frontend (`public/`)**: **Google Maps JavaScript API** (Roadmap / Terrain / Hybrid / Satellite) multi-layer choropleth + facility/closure overlays (`google.maps.Circle` 25 km buffers), 3-Track Option A vs. Option B confidence cards (tract & county rollup), ranked Intervention Allocation Plan with CSV export, post-output Equity Audit (`audit_*`), and an interactive Board Grant Proposal memo generator.
+- **Auth & Maps API Key**: Automatically uses the **Cloud Run Metadata Server** in production (falling back to `gcloud auth print-access-token` locally), and `deploy-cloudrun.sh` auto-discovers the restricted `a4i-telehealth-viz-maps-js` Maps JavaScript API key in the GCP project without hardcoding keys in Git.
 
 ## Run Locally
 

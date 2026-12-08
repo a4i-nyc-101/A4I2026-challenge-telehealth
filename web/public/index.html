@@ -3,11 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offline Community Explorer — Telehealth & Digital Connectivity Equity</title>
+  <title>Offline Community Planner — BigQuery ML &amp; Google Maps</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -22,24 +21,28 @@
           </svg>
         </div>
         <div>
-          <h1 class="brand-title">Telehealth &amp; Digital Connectivity Equity Explorer</h1>
-          <p class="brand-sub" id="state-focus-subtitle">Loading BigQuery state catalog…</p>
+          <h1 class="brand-title">Telehealth &amp; Digital Connectivity Equity Planner</h1>
+          <p class="brand-sub" id="state-focus-subtitle">Loading BigQuery ML &amp; Google Maps…</p>
         </div>
       </div>
 
       <div class="topbar-controls">
+        <div class="bq-pill audit-safe-pill" id="audit-guard-pill" title="Verified via BigQuery ML.FEATURE_INFO">
+          <span class="status-dot"></span>
+          <span id="audit-guard-text">0 audit_* cols in BQML</span>
+        </div>
+
         <div class="state-picker-wrap">
-          <label for="state-select" class="control-label">State Dataset</label>
+          <label for="state-select" class="control-label">State</label>
           <select id="state-select" class="select-input state-select" aria-label="Select state dataset"></select>
         </div>
 
         <div class="bq-pill" id="bq-source-pill" title="Live BigQuery backend dataset">
-          <span class="status-dot"></span>
           <span id="bq-source-text">BigQuery</span>
         </div>
 
         <button id="refresh-btn" class="btn-secondary" title="Bypass cache and re-query BigQuery">
-          Refresh Live BQ
+          Refresh BQ
         </button>
       </div>
     </header>
@@ -56,15 +59,15 @@
         <span class="kpi-value" id="kpi-baseline">—</span>
         <span class="kpi-sub" id="kpi-gap-spread">Gap spread: —</span>
       </div>
+      <div class="kpi-card">
+        <span class="kpi-label">BigQuery ML Fit (R²)</span>
+        <span class="kpi-value" id="kpi-bqml-r2">—</span>
+        <span class="kpi-sub" id="kpi-bqml-mae">LINEAR_REG · 0 audit_* cols</span>
+      </div>
       <div class="kpi-card kpi-alert">
         <span class="kpi-label">Double-Jeopardy Deserts</span>
         <span class="kpi-value" id="kpi-deserts">—</span>
         <span class="kpi-sub">Offline + clinic/closure isolated</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Avg Unserved Broadband</span>
-        <span class="kpi-value" id="kpi-unserved">—</span>
-        <span class="kpi-sub" id="kpi-no-net">No home internet: —</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">Active Safety-Net Clinics</span>
@@ -78,23 +81,32 @@
       </div>
     </section>
 
-    <!-- Main 3-column Interactive Map Workspace -->
+    <!-- Main 3-column Interactive Google Maps Workspace -->
     <main class="workspace">
       <!-- Left Controls Panel -->
       <aside class="panel controls-panel">
         <div class="panel-section">
-          <h2 class="section-title">Choropleth Layer</h2>
+          <h2 class="section-title">Google Maps Choropleth</h2>
           <select id="metric-select" class="select-input full-width" aria-label="Choropleth metric">
-            <option value="checkup_gap_pct_pts">Checkup Gap (Empirical, + = worse)</option>
-            <option value="bqml_predicted_gap">Predicted Checkup Gap (BigQuery ML)</option>
-            <option value="intervention_tier">Matched Intervention Tier</option>
-            <option value="unserved_bsl_share">Unserved Broadband &lt;25/3 [Modeled]</option>
-            <option value="no_internet_share">No Home Internet (ACS)</option>
-            <option value="no_device_share">No Computing Device (ACS)</option>
-            <option value="cellular_only_share">Cellular-Data-Only (ACS)</option>
-            <option value="no_vehicle_rate">Zero-Vehicle Households (ACS)</option>
-            <option value="uninsured_adults_pct">Uninsured Adults (CDC PLACES)</option>
-            <option value="nearest_safety_net_km">Distance to Safety-Net Clinic (km)</option>
+            <optgroup label="Checkup Gap &amp; Allocation">
+              <option value="bqml_predicted_gap">Predicted Checkup Gap (BigQuery ML)</option>
+              <option value="checkup_gap_pct_pts">Empirical Checkup Gap (CDC PLACES)</option>
+              <option value="intervention_tier">Intervention Allocation Plan (5 Tiers)</option>
+            </optgroup>
+            <optgroup label="3 Challenge Tracks (Option A vs. B)">
+              <option value="track1_choice">🏥 Track 1: Post-Closure Triage (A vs B)</option>
+              <option value="track2_choice">📶 Track 2: Wireline vs. Tablet Kits (A vs B)</option>
+              <option value="track3_choice">🚐 Track 3: Kiosks vs. Mobile Van (A vs B)</option>
+            </optgroup>
+            <optgroup label="Structural &amp; Spatial Barriers">
+              <option value="unserved_bsl_share">Unserved Broadband &lt;25/3 [Modeled]</option>
+              <option value="no_internet_share">No Home Internet (ACS)</option>
+              <option value="no_device_share">No Computing Device (ACS)</option>
+              <option value="cellular_only_share">Cellular-Data-Only (ACS)</option>
+              <option value="no_vehicle_rate">Zero-Vehicle Households (ACS)</option>
+              <option value="uninsured_adults_pct">Uninsured Adults (CDC PLACES)</option>
+              <option value="nearest_safety_net_km">Distance to Safety-Net Clinic (km)</option>
+            </optgroup>
           </select>
           <div id="legend-container" class="legend-box"></div>
         </div>
@@ -119,7 +131,7 @@
           <label class="toggle-row">
             <input type="checkbox" id="toggle-closure-rings" checked />
             <span class="swatch-ring"></span>
-            <span>25 km Closure Impact Radius</span>
+            <span>25 km Closure Driving Buffer</span>
           </label>
         </div>
 
@@ -141,17 +153,17 @@
           </div>
           <label class="toggle-row">
             <input type="checkbox" id="toggle-deserts-only" />
-            <span>Highlight Double-Jeopardy Deserts Only</span>
+            <span>Double-Jeopardy Offline Deserts Only</span>
           </label>
-          <button id="fit-bounds-btn" class="btn-secondary full-width" style="margin-top: 8px;">
-            Reset Map View
+          <button id="fit-bounds-btn" class="btn-secondary full-width" style="margin-top: 6px;">
+            Reset Google Map Bounds
           </button>
         </div>
 
         <div class="panel-section provenance-box">
           <h2 class="section-title">Data Provenance Honesty</h2>
           <ul class="provenance-list">
-            <li><span class="badge badge-empirical">Empirical</span> CDC PLACES checkups &amp; chronic burden</li>
+            <li><span class="badge badge-empirical">Empirical</span> CDC PLACES checkups &amp; chronic disease</li>
             <li><span class="badge badge-empirical">Empirical</span> US Census ACS devices, internet &amp; vehicles</li>
             <li><span class="badge badge-modeled">Modeled</span> FCC BDC broadband location tiers</li>
             <li><span class="badge badge-empirical">Org Only</span> CMS NPPES Type-2 clinics + UNC Sheps closures</li>
@@ -159,12 +171,13 @@
         </div>
       </aside>
 
-      <!-- Center Map Viewport -->
-      <section class="map-stage">
+      <!-- Center Google Maps Viewport -->
+      <section class="map-stage" id="map-stage">
         <div id="map" class="map-canvas"></div>
+        <div id="tract-hover-card" class="tract-hover-card hidden"></div>
         <div id="map-loading" class="map-loading hidden">
           <div class="spinner"></div>
-          <span id="map-loading-text">Querying BigQuery…</span>
+          <span id="map-loading-text">Querying BigQuery ML…</span>
         </div>
         <div id="map-error" class="map-error hidden"></div>
         <div class="map-floating-note" id="map-filter-badge">Showing all tracts</div>
@@ -175,32 +188,38 @@
         <div class="inspector-empty" id="inspector-empty">
           <div class="empty-icon" aria-hidden="true">⌖</div>
           <h3>Select a Census Tract</h3>
-          <p>Click any census tract polygon on the map or a row in the table below to inspect its checkup gap, barrier breakdown, spatial clinic proximity, and recommended intervention.</p>
+          <p>Click any tract polygon on Google Maps or a row in the Intervention Allocation Plan below to inspect its <code>ML.EXPLAIN_PREDICT</code> drivers, 3-track Option A/B confidence, and matched intervention.</p>
           <div class="tier-summary-list" id="tier-summary-list"></div>
         </div>
         <div class="inspector-content hidden" id="inspector-content"></div>
       </aside>
     </main>
 
-    <!-- Bottom Analytics Panel -->
+    <!-- Bottom Deliverable Tabs -->
     <section class="analytics-panel">
       <div class="tabs-header">
         <div class="tabs-nav" role="tablist">
           <button class="tab-btn active" data-tab="table" role="tab" aria-selected="true">
-            Priority Allocation Table
+            1. Intervention Allocation Plan
+          </button>
+          <button class="tab-btn" data-tab="tracks" role="tab" aria-selected="false">
+            2. County 3-Track Decisions (Option A/B)
           </button>
           <button class="tab-btn" data-tab="audit" role="tab" aria-selected="false">
-            Post-Output Equity Audit
+            3. Post-Output Equity Audit
           </button>
-          <button class="tab-btn" data-tab="scatter" role="tab" aria-selected="false">
-            Barrier vs. Checkup Gap Explorer
+          <button class="tab-btn" data-tab="proposal" role="tab" aria-selected="false">
+            4. Board Grant Proposal
           </button>
           <button class="tab-btn" data-tab="bqml" role="tab" aria-selected="false">
-            BigQuery ML Model &amp; Honesty
+            5. BQML &amp; Zero-audit_* Proof
+          </button>
+          <button class="tab-btn" data-tab="scatter" role="tab" aria-selected="false">
+            Scatter Explorer
           </button>
         </div>
         <div class="tabs-actions" id="table-actions">
-          <input type="search" id="table-search" class="text-input" placeholder="Search GEOID, county, barrier…" />
+          <input type="search" id="table-search" class="text-input" placeholder="Search GEOID, county, driver…" />
           <select id="tier-filter" class="select-input">
             <option value="ALL">All Interventions</option>
             <option value="mobile_van">Mobile Clinic Van</option>
@@ -209,11 +228,11 @@
             <option value="telehealth_kiosk">Telehealth Kiosk</option>
             <option value="baseline_monitor">Baseline Monitor</option>
           </select>
-          <button id="export-csv-btn" class="btn-secondary">Export CSV</button>
+          <button id="export-csv-btn" class="btn-secondary">Export Plan CSV</button>
         </div>
       </div>
 
-      <!-- Tab 1: Allocation Table -->
+      <!-- Tab 1: Intervention Allocation Plan Table -->
       <div class="tab-pane active" id="tab-table">
         <div class="table-wrap">
           <table class="data-table" id="tracts-table">
@@ -222,12 +241,12 @@
                 <th data-sort="census_tract_geoid">Tract GEOID</th>
                 <th data-sort="county_name">County</th>
                 <th data-sort="rural_urban_context">Context</th>
-                <th data-sort="checkup_gap_pct_pts" class="num sorted-desc">Checkup Gap (pts)</th>
-                <th data-sort="intervention_short">Recommended Intervention</th>
+                <th data-sort="bqml_predicted_gap" class="num">Predicted Gap (BQML)</th>
+                <th data-sort="checkup_gap_pct_pts" class="num">Actual Gap</th>
+                <th>Top Local Barrier (ML.EXPLAIN_PREDICT)</th>
+                <th data-sort="intervention_short">Matched Intervention</th>
                 <th data-sort="unserved_bsl_share" class="num">Unserved BSL*</th>
-                <th data-sort="no_internet_share" class="num">No Internet</th>
                 <th data-sort="no_device_share" class="num">No Device</th>
-                <th data-sort="no_vehicle_rate" class="num">No Vehicle</th>
                 <th data-sort="nearest_safety_net_km" class="num">Safety-Net (km)</th>
                 <th data-sort="nearest_closure_km" class="num">Closure (km)</th>
               </tr>
@@ -235,18 +254,54 @@
             <tbody id="tracts-tbody"></tbody>
           </table>
         </div>
-        <p class="table-footnote">* Unserved BSL (&lt;25/3 Mbps) is <strong>[Modeled]</strong> from FCC BDC benchmarks; all other health, household, and facility metrics are empirical public records.</p>
+        <p class="table-footnote">* Ranked by BigQuery ML <code>predicted_checkup_gap_pct_pts</code> (0 <code>audit_*</code> training columns). Unserved BSL (&lt;25/3 Mbps) is <strong>[Modeled]</strong> from FCC BDC benchmarks; all health, ACS, and facility columns are empirical public records.</p>
       </div>
 
-      <!-- Tab 2: Equity Audit -->
+      <!-- Tab 2: 3-Track County Option A vs B + Confidence -->
+      <div class="tab-pane" id="tab-tracks">
+        <div class="audit-banner">
+          <strong>Three Tracks, One BigQuery ML Spine:</strong> Each county rolls up tract-level <code>ML.EXPLAIN_PREDICT</code> attributions and spatial distances into an <strong>Option A vs. Option B</strong> recommendation with confidence levels combining attribution dominance and within-county population consensus. Click any county card to zoom on Google Maps.
+        </div>
+        <div class="track-selector-bar">
+          <label class="field-label" for="county-track-select">Active Planning Question:</label>
+          <select id="county-track-select" class="select-input">
+            <option value="track1">🏥 Topic 1 (After a Closure): Option A Virtual Care Absorption vs. Option B Post-Closure Physical Triage</option>
+            <option value="track2">📶 Topic 2 (Grant Cycle): Option A Broadband Wireline Buildout vs. Option B Cellular Tablet Loaner Kits</option>
+            <option value="track3">🚐 Topic 3 (FQHC Operating Year): Option A Telehealth Kiosks vs. Option B Weekly Mobile Van ("Wheels")</option>
+          </select>
+        </div>
+        <div id="county-tracks-grid" class="audit-grid"></div>
+      </div>
+
+      <!-- Tab 3: Post-Output Equity Audit -->
       <div class="tab-pane" id="tab-audit">
         <div class="audit-banner">
-          <strong>Strict Fairness Separation:</strong> Demographic <code>audit_*</code> shares are <em>never</em> used as inputs to barrier scoring or BigQuery ML models. They are joined strictly post-output to verify whether prioritization serves rural and historically underserved communities equitably.
+          <strong>Post-Output Equity Audit ("Who Lives Here"):</strong> Demographic <code>audit_*</code> shares are <em>never</em> passed to <code>CREATE MODEL</code>. They are joined strictly after BigQuery ML predictions to verify whether prioritized tracts equitably serve rural, high-poverty, and historically underserved communities.
         </div>
         <div id="audit-grid" class="audit-grid"></div>
       </div>
 
-      <!-- Tab 3: Scatter Explorer -->
+      <!-- Tab 4: Drafted Grant Proposal Memo -->
+      <div class="tab-pane" id="tab-proposal">
+        <div class="proposal-toolbar">
+          <div class="budget-control">
+            <label for="budget-slider" class="field-label">Regional Grant Budget:</label>
+            <input type="range" id="budget-slider" min="500000" max="5000000" step="100000" value="1800000" />
+            <strong id="budget-display" class="budget-readout">$1,800,000</strong>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="copy-proposal-btn" class="btn-secondary">Copy Markdown Proposal</button>
+          </div>
+        </div>
+        <div id="proposal-content" class="proposal-doc"></div>
+      </div>
+
+      <!-- Tab 5: BigQuery ML Model & Zero-audit_* Proof -->
+      <div class="tab-pane" id="tab-bqml">
+        <div id="bqml-panel"></div>
+      </div>
+
+      <!-- Tab 6: Scatter Explorer -->
       <div class="tab-pane" id="tab-scatter">
         <div class="scatter-controls">
           <label for="scatter-x-select" class="field-label">X-Axis Structural Barrier:</label>
@@ -269,15 +324,9 @@
         </div>
         <div id="scatter-container" class="scatter-container"></div>
       </div>
-
-      <!-- Tab 4: BigQuery ML Model Honesty -->
-      <div class="tab-pane" id="tab-bqml">
-        <div id="bqml-panel"></div>
-      </div>
     </section>
   </div>
 
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
