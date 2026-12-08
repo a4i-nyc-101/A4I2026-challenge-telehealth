@@ -1,3 +1,38 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Auto-load .env from web/ or repo root into process.env if present.
+ */
+function loadDotEnvFallback() {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, '../.env'),
+    path.resolve(here, '../../.env'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        const text = fs.readFileSync(p, 'utf8');
+        for (const line of text.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+          const [key, ...rest] = trimmed.split('=');
+          const val = rest.join('=').trim().replace(/^["']|["']$/g, '');
+          const cleanKey = key.trim();
+          if (cleanKey && !process.env[cleanKey]) {
+            process.env[cleanKey] = val;
+          }
+        }
+      } catch {
+        // ignore read error
+      }
+    }
+  }
+}
+loadDotEnvFallback();
+
 /**
  * Application and multi-state dataset registry configuration.
  *
