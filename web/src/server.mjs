@@ -328,7 +328,7 @@ export function createAppServer({
             bqLocation: CONFIG.bqLocation,
             datasetPrefix: CONFIG.datasetPrefix,
             // Native mobile apps must use platform-restricted keys (Bundle ID / SHA-1) or MapKit/MapLibre
-            googleMapsApiKey: isNativeMobile ? '' : CONFIG.googleMapsApiKey,
+            googleMapsApiKey: isNativeMobile ? '' : (CONFIG.mapJsApiKey || CONFIG.googleMapsApiKey),
             agentApiUrl: CONFIG.agentApiUrl,
             defaultState: states.some((s) => s.code === CONFIG.defaultState)
               ? CONFIG.defaultState

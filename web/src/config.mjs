@@ -8,10 +8,30 @@ const SECRET_RESOURCE = 'projects/454428528115/secrets/GOOGLE_MAPS_API_KEY/versi
 /**
  * Fetch secret directly from Google Cloud Secret Manager via gcloud CLI.
  */
-function fetchSecretFromGcloud() {
+function fetchSecretFromGcloud(secretName, projectId = '454428528115') {
   const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
   for (const bin of candidates) {
-    // 1. Check if a dedicated Maps JS key named a4i-telehealth-viz-maps-js exists in the project
+    try {
+      const out = execFileSync(
+        bin,
+        ['secrets', 'versions', 'access', 'latest', `--secret=${secretName}`, `--project=${projectId}`, '--quiet'],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      const key = out.trim();
+      if (key) return key;
+    } catch {
+      // ignore and try next candidate or fallback
+    }
+  }
+  return '';
+}
+
+/**
+ * Fetch dedicated Maps JS key if present in the project.
+ */
+function fetchDedicatedMapsJsKeyFromGcloud() {
+  const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
+  for (const bin of candidates) {
     try {
       const proj = process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026';
       const keyName = execFileSync(
@@ -28,20 +48,7 @@ function fetchSecretFromGcloud() {
         if (keyString) return keyString;
       }
     } catch {
-      // fallback to secret manager
-    }
-
-    // 2. Fallback to Secret Manager
-    try {
-      const out = execFileSync(
-        bin,
-        ['secrets', 'versions', 'access', 'latest', '--secret=GOOGLE_MAPS_API_KEY', '--project=454428528115', '--quiet'],
-        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
-      );
-      const key = out.trim();
-      if (key) return key;
-    } catch {
-      // ignore and try next candidate or fallback
+      // ignore
     }
   }
   return '';
@@ -93,7 +100,31 @@ export const CONFIG = {
   bqLocation: process.env.A4I_LOCATION || 'US',
   datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
   defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
-  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || fetchSecretFromGcloud() || '').trim(),
+  // Maps JavaScript API key (for frontend browser map rendering)
+  mapJsApiKey: (
+    process.env.MAP_JS_API_KEY ||
+    process.env.MAPS_JS_API_KEY ||
+    fetchSecretFromGcloud('MAP_JS_API_KEY') ||
+    fetchDedicatedMapsJsKeyFromGcloud() ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    fetchSecretFromGcloud('GOOGLE_MAPS_API_KEY') ||
+    ''
+  ).trim(),
+  // Routes API key (for server-side driving duration, road polyline & Agent routing)
+  routesApiKey: (
+    process.env.ROUTES_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    fetchSecretFromGcloud('GOOGLE_MAPS_API_KEY') ||
+    fetchSecretFromGcloud('MAP_JS_API_KEY') ||
+    ''
+  ).trim(),
+  // Backwards-compatible alias:
+  googleMapsApiKey: (
+    process.env.GOOGLE_MAPS_API_KEY ||
+    process.env.ROUTES_API_KEY ||
+    fetchSecretFromGcloud('GOOGLE_MAPS_API_KEY') ||
+    ''
+  ).trim(),
   agentApiUrl: (process.env.AGENT_API_URL || '').trim(),
   // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").
   // When empty, all discovered `a4i_telehealth_<xx>` datasets in BigQuery are available.
