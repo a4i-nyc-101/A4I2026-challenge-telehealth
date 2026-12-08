@@ -29,7 +29,7 @@ flowchart LR
   end
 
   subgraph Clients["4. Multi-Platform Clients"]
-    WEBUI["Web Explorer (/) &amp;<br/>Agent Assistant (/agent)"]
+    WEBUI["Web Explorer (/) &amp;<br/>Budget &amp; Equity (/agent)<br/>Google Maps JS API"]
     IOS["iOS App (ios/)<br/>SwiftUI + MapKit + Agent Chat"]
     AND["Android App (android/)<br/>Kotlin + Jetpack Compose + Agent Chat"]
     EXT["External MCP Clients<br/>(Streamable HTTP /mcp)"]
@@ -57,7 +57,7 @@ flowchart LR
 
 | Service | Live URL | Role |
 |---|---|---|
-| **Web + Mobile REST API** (`a4i-telehealth-viz`) | https://a4i-telehealth-viz-vxllwpvksq-uc.a.run.app | Serves `/` (Deep Dive Data Explorer), `/agent` (Agent Assistant + Budget & Equity UI), and `/api/v1/*` for Web, iOS, and Android; proxies `POST /api/v1/chat` to `a4i-telehealth-agent` (`agentSource: "adk-mcp"`) with automatic `bigquery-grounded` fallback |
+| **Web + Mobile REST API** (`a4i-telehealth-viz`) | https://a4i-telehealth-viz-vxllwpvksq-uc.a.run.app | Serves `/` (Deep Dive Data Explorer) and `/agent` (Budget & Equity workspace, both powered by Google Maps JS API) plus `/api/v1/*` for Web, iOS, and Android; proxies `POST /api/v1/chat` to `a4i-telehealth-agent` (`agentSource: "adk-mcp"`) with automatic `bigquery-grounded` fallback |
 | **Google ADK Agent** (`a4i-telehealth-agent`) | https://a4i-telehealth-agent-vxllwpvksq-uc.a.run.app | Runs `adk api_server` ([`agent/agent.py`](../agent/agent.py), Gemini 2.5 Flash via Vertex AI) connected to both `a4i-telehealth-mcp` and Google's managed BigQuery MCP (`https://bigquery.googleapis.com/mcp`) |
 | **Standalone MCP Server** (`a4i-telehealth-mcp`) | https://a4i-telehealth-mcp-vxllwpvksq-uc.a.run.app/mcp (health: `/health`) | Stateless Streamable HTTP MCP server ([`agent/mcp_server.py`](../agent/mcp_server.py)) exposing 8 budget, equity, tract explainability, county decision, BQML, and Google Routes tools + 2 MCP resources |
 
