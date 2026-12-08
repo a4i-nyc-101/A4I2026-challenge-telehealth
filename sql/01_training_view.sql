@@ -1,4 +1,5 @@
--- Section 13 Step A — Leakage-free, collinearity-free, race-free training view.
+-- Section 13 Step A — Leakage-free, collinearity-free, race-free training view
+-- with deterministic stratified 80/20 train/validation split (`is_eval`).
 -- Matches `sql/bqml_pipeline.sql` and `notebooks/c_telehealth_01_load_explore.ipynb` (Section 13) 1:1.
 --
 -- Replace `${PROJECT}` and `${DATASET}` (e.g. `your-gcp-project` and `a4i_telehealth_ms`
@@ -33,6 +34,13 @@ WITH clinic_dist AS (
 SELECT
   u.census_tract_geoid,
   u.state_code,
+  MOD(
+    ROW_NUMBER() OVER (
+      PARTITION BY b.rural_urban_context
+      ORDER BY FARM_FINGERPRINT(u.census_tract_geoid)
+    ),
+    5
+  ) = 0 AS is_eval,
   b.rural_urban_context,
   u.checkup_gap_pct_pts,
   ROUND(SAFE_DIVIDE(b.unserved_bsl_under_25_3_count, b.total_bsl_locations), 4)

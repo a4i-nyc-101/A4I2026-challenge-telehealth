@@ -1,26 +1,39 @@
--- Section 13 Step B — Train, verify hygiene, evaluate, explain, and run post-output Equity Audit.
+-- Section 13 Step B — Train production model, verify hygiene, evaluate on held-out
+-- stratified validation split, explain, and run post-output Equity Audit.
 -- Aligned 1:1 with `sql/bqml_pipeline.sql` and `notebooks/c_telehealth_01_load_explore.ipynb` (Section 13).
 --
 -- Replace `${PROJECT}` and `${DATASET}` (e.g. `your-gcp-project` and `a4i_telehealth_ms`
 -- or `a4i_telehealth`).
 --
--- Note on regularization & splits:
---   Each single-state starter dataset contains 43-101 census tracts. In BigQuery ML,
---   `data_split_method = 'AUTO_SPLIT'` trains on 100% of rows when row count < 500.
---   Using `LINEAR_REG` with `l2_reg = 0.1` keeps coefficients stable on small state
---   samples while enabling both global and per-tract local feature attributions.
+-- Validation split:
+--   Uses `data_split_method = 'CUSTOM'` with `data_split_col = 'is_eval'` (stratified 80/20
+--   by `rural_urban_context` in `v_tract_training_features`). This guarantees genuine held-out
+--   evaluation metrics even on 43-101 tract state datasets where `AUTO_SPLIT` would skip splitting.
 
 CREATE OR REPLACE MODEL `${PROJECT}.${DATASET}.checkup_gap_model`
 OPTIONS (
   model_type = 'LINEAR_REG',
   input_label_cols = ['checkup_gap_pct_pts'],
   l2_reg = 0.1,
+  data_split_method = 'CUSTOM',
+  data_split_col = 'is_eval',
   enable_global_explain = TRUE
 ) AS
 SELECT * EXCEPT (census_tract_geoid, state_code)
 FROM `${PROJECT}.${DATASET}.v_tract_training_features`;
 
--- 1. Verify model feature hygiene (must show 9 Section 13 features, zero leakage & zero audit_* columns).
+-- 1. Verify train/validation split counts across Rural vs. Urban Comparator strata.
+SELECT
+  rural_urban_context,
+  COUNTIF(NOT is_eval) AS train_tracts,
+  COUNTIF(is_eval) AS validation_tracts,
+  COUNT(*) AS total_tracts
+FROM `${PROJECT}.${DATASET}.v_tract_training_features`
+GROUP BY rural_urban_context
+ORDER BY rural_urban_context;
+
+-- 2. Verify model feature hygiene (must show 9 Section 13 features, zero leakage & zero audit_* columns;
+--    BQML automatically excludes `is_eval` because it is registered as `data_split_col`).
 SELECT
   input AS feature_name,
   STARTS_WITH(input, 'audit_') AS is_audit_violation,
@@ -29,7 +42,7 @@ SELECT
 FROM ML.FEATURE_INFO(MODEL `${PROJECT}.${DATASET}.checkup_gap_model`)
 ORDER BY input;
 
--- 2. Review model evaluation metrics (R^2 = 1.0 is a target-leakage bug, not a win).
+-- 3. Review held-out validation metrics (R^2 = 1.0 is a target-leakage bug, not a win).
 SELECT
   ROUND(mean_absolute_error, 3) AS mae,
   ROUND(SQRT(mean_squared_error), 3) AS rmse,
@@ -37,17 +50,18 @@ SELECT
   ROUND(explained_variance, 3) AS explained_variance
 FROM ML.EVALUATE(MODEL `${PROJECT}.${DATASET}.checkup_gap_model`);
 
--- 3. Global feature importance across the state.
+-- 4. Global feature importance across the state.
 SELECT
   feature,
   ROUND(attribution, 3) AS attribution
 FROM ML.GLOBAL_EXPLAIN(MODEL `${PROJECT}.${DATASET}.checkup_gap_model`)
 ORDER BY attribution DESC;
 
--- 4. Per-tract local feature attributions for intervention matching.
+-- 5. Per-tract local feature attributions for intervention matching (all tracts scored).
 SELECT
   census_tract_geoid,
   rural_urban_context,
+  is_eval AS is_validation_tract,
   ROUND(checkup_gap_pct_pts, 2) AS actual_gap_pts,
   ROUND(predicted_checkup_gap_pct_pts, 2) AS predicted_gap_pts,
   top_feature_attributions
@@ -59,7 +73,7 @@ FROM ML.EXPLAIN_PREDICT(
 ORDER BY predicted_checkup_gap_pct_pts DESC
 LIMIT 20;
 
--- 5. Post-output Equity Audit (Section 13 Trap 5): compare Top-15 prioritized tracts
+-- 6. Post-output Equity Audit (Section 13 Trap 5): compare Top-15 prioritized tracts
 --    against the full state baseline using `audit_*` demographic columns joined AFTER prediction.
 WITH prioritized AS (
   SELECT census_tract_geoid
