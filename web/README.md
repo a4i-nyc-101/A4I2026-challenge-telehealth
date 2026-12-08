@@ -34,6 +34,53 @@ GCP_PROJECT=<your-gcp-project> DEFAULT_STATE=MS npm start
 
 Open http://localhost:8080.
 
+### Google Maps & Routes API Keys (Secret Manager)
+
+The application uses two distinct API keys to enforce least-privilege security restrictions:
+
+| Key / Purpose | Secret Manager Resource | Usage |
+| :--- | :--- | :--- |
+| **`MAP_JS_API_KEY`** | `projects/454428528115/secrets/MAP_JS_API_KEY` | Client-side Maps JavaScript API key loaded in the browser (`app.js` via `/api/v1/meta`) for interactive map tiles and markers. Restricted by HTTP referrers. |
+| **`GOOGLE_MAPS_API_KEY`** | `projects/454428528115/secrets/GOOGLE_MAPS_API_KEY` | Server-side Routes API v2 key used by `routes.mjs` for road distance, driving duration, detour ratio, and encoded road polylines, as well as the Python `routes_agent`. |
+
+#### How Key Resolution Works
+When the web server boots (`src/server.mjs`), `src/config.mjs` resolves each key automatically in this order:
+1. Environment variables (`process.env.MAP_JS_API_KEY`, `process.env.GOOGLE_MAPS_API_KEY`)
+2. Local `.env` file (`web/.env` or repository root `.env`)
+3. Automatic Secret Manager fetch via `gcloud` CLI (`secrets versions access latest`) if authenticated
+4. Dedicated GCP project API key lookup (`a4i-telehealth-viz-maps-js`)
+
+#### Running Locally or in Cloud Shell
+
+##### Option A: Automatic Secret Resolution (Recommended)
+If you are authenticated in `gcloud` within Cloud Shell or your local machine, the server fetches the secrets automatically on startup:
+```bash
+cd web
+npm start
+```
+
+##### Option B: Export via Environment Variables
+```bash
+cd web
+export MAP_JS_API_KEY="$(gcloud secrets versions access latest --secret=MAP_JS_API_KEY --project=454428528115)"
+export GOOGLE_MAPS_API_KEY="$(gcloud secrets versions access latest --secret=GOOGLE_MAPS_API_KEY --project=454428528115)"
+npm start
+```
+
+##### Option C: Using a `web/.env` File
+Create `web/.env`:
+```env
+MAP_JS_API_KEY=AIzaSy...
+GOOGLE_MAPS_API_KEY=AIzaSy...
+GCP_PROJECT=your-project-id
+DEFAULT_STATE=MS
+```
+Then run:
+```bash
+npm start
+```
+*(Or `npm run dev` for auto-reloading when editing backend files)*
+
 ### Single-State vs. Multi-State Expansion
 
 - **Default:** Starts on `DEFAULT_STATE` (`MS`) and dynamically discovers every `a4i_telehealth_<xx>` dataset present in BigQuery so users can switch to `AL`, `GA`, `TX`, `CA`, `NY` (or any newly loaded state) from the header dropdown.
@@ -42,15 +89,48 @@ Open http://localhost:8080.
 
 ## Deploy to Google Cloud Run
 
-Ensure the Cloud Run service account has BigQuery permissions (`roles/bigquery.jobUser` and `roles/bigquery.dataViewer`) on your project, then run:
+### 1. One-Time IAM Setup (Grant Cloud Run Secret Access)
+
+Before deploying for the first time, grant your Cloud Run compute service account permission to read both secrets:
+
+```bash
+PROJECT_NUM="$(gcloud projects describe $(gcloud config get-value project) --format='value(projectNumber)')"
+SA="${PROJECT_NUM}-compute@developer.gserviceaccount.com"
+
+# Grant access to MAP_JS_API_KEY
+gcloud secrets add-iam-policy-binding MAP_JS_API_KEY \
+  --project=454428528115 \
+  --member="serviceAccount:${SA}" \
+  --role="roles/secretmanager.secretAccessor"
+
+# Grant access to GOOGLE_MAPS_API_KEY
+gcloud secrets add-iam-policy-binding GOOGLE_MAPS_API_KEY \
+  --project=454428528115 \
+  --member="serviceAccount:${SA}" \
+  --role="roles/secretmanager.secretAccessor"
+```
+
+*(Note: If your Cloud Run project is `454428528115`, you can use `454428528115-compute@developer.gserviceaccount.com` directly).*
+
+### 2. Deploy
+
+Ensure the service account also has BigQuery permissions (`roles/bigquery.jobUser` and `roles/bigquery.dataViewer`), then run:
 
 ```bash
 cd web
-GCP_PROJECT=<your-gcp-project> bash deploy-cloudrun.sh
+bash deploy-cloudrun.sh
 ```
 
-Or deploy with a custom starting state:
-
+`deploy-cloudrun.sh` automatically mounts both secrets into Cloud Run:
 ```bash
-GCP_PROJECT=<your-gcp-project> DEFAULT_STATE=NY bash deploy-cloudrun.sh
+--set-secrets="MAP_JS_API_KEY=projects/454428528115/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest"
+```
+
+Or deploy directly via `gcloud`:
+```bash
+gcloud run deploy a4i-telehealth-viz \
+  --source=./web \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --set-secrets="MAP_JS_API_KEY=projects/454428528115/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest"
 ```
