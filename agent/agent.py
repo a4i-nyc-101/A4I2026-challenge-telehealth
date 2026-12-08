@@ -70,7 +70,7 @@ def _budget_equity_mcp_toolset() -> McpToolset:
 
 
 def _bigquery_mcp_toolset() -> McpToolset:
-    """Connect to Google's managed BigQuery MCP server when ADC credentials are available."""
+    """Connect to Google's managed BigQuery MCP server with auto-refreshing ADC tokens."""
     import google.auth
     from google.auth.transport.requests import Request
 
@@ -78,17 +78,24 @@ def _bigquery_mcp_toolset() -> McpToolset:
         scopes=["https://www.googleapis.com/auth/bigquery"]
     )
     credentials.refresh(Request())
-    headers = {
-        "Authorization": f"Bearer {credentials.token}",
-        "x-goog-user-project": PROJECT or project_id,
-    }
+    quota_project = PROJECT or project_id
+
+    def _auth_headers(_ctx: Any = None) -> dict[str, str]:
+        if not credentials.valid or not credentials.token:
+            credentials.refresh(Request())
+        headers = {"Authorization": f"Bearer {credentials.token}"}
+        if quota_project:
+            headers["x-goog-user-project"] = quota_project
+        return headers
+
     return McpToolset(
         connection_params=StreamableHTTPConnectionParams(
             url=BIGQUERY_MCP_ENDPOINT,
-            headers=headers,
+            headers=_auth_headers(),
             timeout=20.0,
             sse_read_timeout=300.0,
-        )
+        ),
+        header_provider=_auth_headers,
     )
 
 

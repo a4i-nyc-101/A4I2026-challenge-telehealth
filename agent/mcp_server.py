@@ -285,7 +285,41 @@ def equity_audit_resource(state_code: str) -> str:
     return json.dumps(get_post_output_equity_audit(state_code), indent=2)
 
 
+if hasattr(mcp, "custom_route"):
+    from starlette.responses import JSONResponse
+
+    async def _health_response(_request: Any) -> Any:
+        return JSONResponse(
+            {
+                "status": "ok",
+                "server": "telehealth-budget-equity-mcp",
+                "mcp_endpoint": "/mcp",
+                "api_base_url": _api_base(),
+                "tools": [
+                    "list_available_states",
+                    "compute_budget_allocation",
+                    "get_post_output_equity_audit",
+                    "get_county_track_decisions",
+                    "inspect_tract_profile",
+                    "evaluate_transit_drive_time",
+                    "build_bqml_intervention_plan",
+                    "get_bqml_model_evaluation",
+                ],
+                "resources": [
+                    "telehealth://states",
+                    "telehealth://states/{state_code}/equity-audit",
+                ],
+            }
+        )
+
+    mcp.custom_route("/", methods=["GET"])(_health_response)
+    mcp.custom_route("/health", methods=["GET"])(_health_response)
+
+
 def main() -> None:
+    default_port = int(os.getenv("PORT") or os.getenv("MCP_PORT") or "8090")
+    default_stateless = os.getenv("MCP_STATELESS_HTTP", "true").strip().lower() != "false"
+
     parser = argparse.ArgumentParser(description="Run the Telehealth Budget & Equity MCP Server.")
     parser.add_argument(
         "--transport",
@@ -294,11 +328,24 @@ def main() -> None:
         help="MCP transport mode (default: stdio)",
     )
     parser.add_argument("--host", default=os.getenv("MCP_HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("MCP_PORT", "8090")))
+    parser.add_argument("--port", type=int, default=default_port)
+    parser.add_argument(
+        "--stateful",
+        action="store_true",
+        default=not default_stateless,
+        help="Use stateful HTTP sessions instead of stateless HTTP (default: stateless for Cloud Run)",
+    )
     args = parser.parse_args()
 
     if args.transport == "stdio":
         mcp.run(transport="stdio")
+    elif args.transport == "streamable-http":
+        mcp.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            stateless_http=not args.stateful,
+        )
     else:
         mcp.run(transport=args.transport, host=args.host, port=args.port)
 

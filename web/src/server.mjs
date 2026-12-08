@@ -116,7 +116,7 @@ async function callAdkAgent({
   userId = 'telehealth-user',
   sessionId = 'web-session',
   message,
-  timeoutMs = 25000,
+  timeoutMs = Number.parseInt(process.env.AGENT_TIMEOUT_MS || '55000', 10),
 }) {
   const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
   const controller = new AbortController();
