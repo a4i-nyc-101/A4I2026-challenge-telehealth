@@ -9,17 +9,18 @@ export function generateAssistantResponse({ prompt, stateCode, selectedTract, tr
   const st = stateCode || 'MS';
 
   // 1. Double Jeopardy / Offline Deserts Scenario
-  if (p.includes('double-jeopardy') || p.includes('desert') || p.includes('mobile van') || p.includes('offline')) {
+  if (p.includes('double-jeopardy') || p.includes('desert') || p.includes('mobile van') || p.includes('offline') || p.includes('patient') || p.includes('clinical')) {
     return `
       <div style="display:flex; flex-direction:column; gap:6px;">
-        <div style="font-weight:600; color:#ef4444;">⚠️ High-Risk Triage: Double-Jeopardy Offline Deserts Detected</div>
-        <p>Our BigQuery spatial cross-reference flags tracts that simultaneously exhibit <strong>extreme broadband deficits</strong> (&gt;24% unserved BSLs &lt;25/3 Mbps) and <strong>severe physical/transport isolation</strong> (distance to clinic &gt;15 km or historical closure &lt;25 km + no vehicles):</p>
+        <div style="font-weight:600; color:#f87171;">⚠️ Clinical Action Alert: Why Video Telehealth Fails Here</div>
+        <p>In <strong>Bolivar &amp; Coahoma Counties (${st})</strong>, patients cannot simply be booked for video telehealth visits:</p>
         <ul style="padding-left:16px; margin:0; font-size:11px;">
-          <li><strong>Bolivar &amp; Coahoma Counties (${st})</strong>: 5 tracts fall behind the state checkup baseline by <strong>+3.2 to +4.1 percentage points</strong>.</li>
-          <li>Over <strong>28% of households</strong> in these tracts lack home broadband and 20%+ have zero vehicle access.</li>
+          <li><strong>Offline Infrastructure:</strong> Over <strong>28% of homes have no broadband</strong>, meaning video calls will stutter or drop.</li>
+          <li><strong>Transportation Deficit:</strong> 1 in 5 families has no car, making in-person follow-up in distant cities nearly impossible.</li>
+          <li><strong>Recent Hospital Closures:</strong> Physical clinics shut down, creating an emergency primary care void.</li>
         </ul>
-        <div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.25); padding:6px 8px; border-radius:6px; font-size:11px;">
-          <strong>Policy Mandate:</strong> Mailing cellular tablets or video telehealth links to these tracts will fail due to lack of signal and local follow-up. <strong>Allocation: Prioritize weekly Mobile Clinic Van visits + Public Library Kiosks.</strong>
+        <div style="background:rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.3); padding:7px 9px; border-radius:6px; font-size:11px;">
+          <strong>Clinical Staff Recommendation:</strong> Do not mail video-visit tablets. Dispatch the <strong>Mobile Health Van</strong> for monthly in-person vitals and use <strong>Public Library Telehealth Kiosks</strong> with hardwired fiber for specialty consults.
         </div>
       </div>
     `;
@@ -30,26 +31,24 @@ export function generateAssistantResponse({ prompt, stateCode, selectedTract, tr
     const geoid = selectedTract ? selectedTract.census_tract_geoid : '28083950100';
     return `
       <div style="display:flex; flex-direction:column; gap:6px;">
-        <div style="font-weight:600; color:#3b82f6;">Comparative ML.EXPLAIN_PREDICT Attribution Analysis</div>
-        <p>Why do two tracts with identical checkup deficits (+2.4 pts) receive completely different interventions?</p>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; background:rgba(0,0,0,0.05); padding:6px; border-radius:6px;">
+        <div style="font-weight:600; color:#38bdf8;">Patient Care Navigator: Rural vs. Urban Care Pathways</div>
+        <p>Two communities may have the exact same <strong>checkup shortfall (+2.4 pts)</strong>, but our clinic staff must treat them differently:</p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; background:rgba(255,255,255,0.04); border:1px solid #334155; padding:6px; border-radius:6px;">
           <div>
-            <strong>Rural High-Need Tract</strong><br/>
-            • Actual Shortfall: <span style="color:#ef4444; font-weight:600;">+2.8 pts</span><br/>
-            • 1st Driver: <code>unserved_bsl_share</code> (+1.42)<br/>
-            • 2nd Driver: <code>nearest_safety_net_km</code> (+0.81)<br/>
-            • Fix: <strong>BEAD Wireline Subsidy &amp; Van</strong>
+            <strong style="color:#f87171;">Rural Patient Community</strong><br/>
+            • <em>Root Cause:</em> Distance &amp; Physical Isolation<br/>
+            • <em>Infrastructure:</em> 0 local wireline broadband<br/>
+            • <em>Staff Action:</em> <strong>Mobile Clinic Van &amp; Transport Vouchers</strong>
           </div>
           <div>
-            <strong>Urban Comparator Tract</strong><br/>
-            • Actual Shortfall: <span style="color:#ef4444; font-weight:600;">+2.4 pts</span><br/>
-            • 1st Driver: <code>poverty_rate</code> (+1.26)<br/>
-            • 2nd Driver: <code>uninsured_adults</code> (+0.45)<br/>
-            • Fix: <strong>Cellular Tablet Lending Kit</strong>
+            <strong style="color:#38bdf8;">Urban Comparator Community</strong><br/>
+            • <em>Root Cause:</em> Device Cost &amp; Health Literacy<br/>
+            • <em>Infrastructure:</em> High-speed fiber exists at street<br/>
+            • <em>Staff Action:</em> <strong>Loaner Cellular Tablet Kits &amp; Nurse Tech Coach</strong>
           </div>
         </div>
         <p style="font-size:11px; margin:0;">
-          <strong>Insight:</strong> The rural tract suffers from an <em>infrastructure &amp; distance desert</em>. The urban tract has fiber available at the curb, but residents suffer from <em>device affordability and digital literacy barriers</em>.
+          <strong>Bottom Line for Staff:</strong> Avoid one-size-fits-all programs. Rural patients need physical proximity; urban patients need equipment and digital navigators.
         </p>
       </div>
     `;

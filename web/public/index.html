@@ -178,11 +178,11 @@
       <aside class="panel inspector-panel" id="inspector-panel">
         <div class="panel-tab-bar">
           <button class="panel-tab-btn active" id="btn-tab-inspector" data-panel="inspector">
-            <span>Tract Details</span>
+            <span>🔬 Deep Metrics &amp; BQML</span>
           </button>
           <button class="panel-tab-btn" id="btn-tab-assistant" data-panel="assistant">
             <span class="assistant-indicator"></span>
-            <span>Policy Assistant</span>
+            <span>🩺 Staff Care Navigator</span>
           </button>
         </div>
 
@@ -202,29 +202,29 @@
           <div class="assistant-container">
             <div class="assistant-header-box">
               <div class="assistant-title-row">
-                <span class="assistant-avatar">AI</span>
+                <span class="assistant-avatar" style="background:linear-gradient(135deg, #0284c7, #38bdf8);">CARE</span>
                 <div>
-                  <h3 class="assistant-title">Rural Telehealth Policy Advisor</h3>
-                  <p class="assistant-subtitle">Grounded in BigQuery ML &amp; CDC PLACES</p>
+                  <h3 class="assistant-title">Telehealth Care Navigator</h3>
+                  <p class="assistant-subtitle">Practical Guidance for Telehealth &amp; Clinic Staff</p>
                 </div>
               </div>
             </div>
 
-            <!-- Quick Action Prompts for Judges & Analysts -->
+            <!-- Frontline Clinical & Operations Action Prompts -->
             <div class="quick-prompts-wrap">
-              <span class="quick-prompts-label">Quick Scenarios:</span>
+              <span class="quick-prompts-label">Staff Scenarios:</span>
               <div class="quick-prompts-grid">
-                <button class="quick-chip" data-prompt="Which census tracts represent double-jeopardy offline deserts where video visits will fail?">
-                  🚑 Double-Jeopardy Deserts
+                <button class="quick-chip" data-prompt="Which patient communities cannot connect to video visits and need the Mobile Van?">
+                  🚑 Where Will Video Visits Fail?
                 </button>
-                <button class="quick-chip" data-prompt="Compare rural vs urban high-gap tracts. Why do they receive different interventions?">
-                  🔍 Compare Tract Drivers
+                <button class="quick-chip" data-prompt="Compare rural vs urban high-gap tracts. How should clinic staff adjust care pathways?">
+                  🩺 Rural vs. Urban Care Pathways
                 </button>
                 <button class="quick-chip" data-prompt="Run an equity audit on prioritized tracts across audit_* demographic columns.">
-                  ⚖️ Equity Audit
+                  ⚖️ Equity &amp; Fairness Check
                 </button>
-                <button class="quick-chip" data-prompt="Draft a 2-page grant allocation memo for the state board.">
-                  📝 Board Grant Memo
+                <button class="quick-chip" data-prompt="Draft a patient access and grant memo for clinical leadership.">
+                  📝 Staff Access Memo
                 </button>
               </div>
             </div>
@@ -232,13 +232,13 @@
             <!-- Chat Message Stream -->
             <div class="chat-thread" id="chat-thread">
               <div class="chat-msg chat-msg-bot">
-                <div class="chat-avatar">AI</div>
+                <div class="chat-avatar" style="background:#0284c7;">AI</div>
                 <div class="chat-bubble">
-                  Hello! I am your <strong>Rural Health &amp; Digital Connectivity Planning Assistant</strong>.
+                  Hello! I am your <strong>Telehealth Care &amp; Access Navigator</strong>.
                   <br/><br/>
-                  I evaluate tract checkup gaps, detect offline deserts near closed facilities, and explain intervention allocations using BigQuery <code>ML.EXPLAIN_PREDICT</code>.
+                  I help clinical coordinators and outreach staff know <strong>where video visits will fail</strong>, which patients need <strong>loaner cellular tablets</strong>, and when to dispatch the <strong>Mobile Health Clinic Van</strong>.
                   <br/><br/>
-                  Click any tract on the map or pick a scenario above to get started.
+                  Click any tract or select a question above to get started.
                 </div>
               </div>
             </div>
