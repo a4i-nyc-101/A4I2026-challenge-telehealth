@@ -11,6 +11,27 @@ const SECRET_RESOURCE = 'projects/454428528115/secrets/GOOGLE_MAPS_API_KEY/versi
 function fetchSecretFromGcloud() {
   const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
   for (const bin of candidates) {
+    // 1. Check if a dedicated Maps JS key named a4i-telehealth-viz-maps-js exists in the project
+    try {
+      const proj = process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026';
+      const keyName = execFileSync(
+        bin,
+        ['services', 'api-keys', 'list', `--project=${proj}`, '--filter=displayName=a4i-telehealth-viz-maps-js', '--format=value(name)', '--quiet'],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+      ).trim().split('\n')[0];
+      if (keyName) {
+        const keyString = execFileSync(
+          bin,
+          ['services', 'api-keys', 'get-key-string', keyName, `--project=${proj}`, '--format=value(keyString)', '--quiet'],
+          { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+        ).trim();
+        if (keyString) return keyString;
+      }
+    } catch {
+      // fallback to secret manager
+    }
+
+    // 2. Fallback to Secret Manager
     try {
       const out = execFileSync(
         bin,
