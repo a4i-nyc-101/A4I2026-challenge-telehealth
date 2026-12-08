@@ -1622,7 +1622,7 @@ function renderRouteResult(data) {
         <span class="route-metric-v">${Number(data.detourRatio).toFixed(2)}×</span>
       </div>
     </div>
-    <div><strong>Support:</strong> ${escapeHtml(data.recommendedSupport)}</div>
+    <div class="route-support-recommendation"><strong>Support:</strong> ${escapeHtml(data.recommendedSupport)}</div>
     <p class="route-support-note">${sourceNote}</p>
   `;
   el.routeResultBox.classList.remove('hidden');
@@ -1699,7 +1699,7 @@ async function calculateAndRenderRoute() {
     }
   } catch (err) {
     if (el.routeResultBox) {
-      el.routeResultBox.innerHTML = `<div class="route-support-note" style="color:#b91c1c;">Route error: ${escapeHtml(err.message)}</div>`;
+      el.routeResultBox.innerHTML = `<div class="route-support-note" style="color:var(--crimson, #f87171);">Route error: ${escapeHtml(err.message)}</div>`;
       el.routeResultBox.classList.remove('hidden');
     }
   }

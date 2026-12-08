@@ -106,7 +106,7 @@ export async function computeRouteMetrics({
   origin: rawOrigin,
   destination: rawDestination,
   noVehicleShare = 0,
-  apiKey = CONFIG.googleMapsApiKey,
+  apiKey = CONFIG.routesApiKey || CONFIG.googleMapsApiKey,
   forceStub = false,
   fetchFn = fetch,
 } = {}) {
