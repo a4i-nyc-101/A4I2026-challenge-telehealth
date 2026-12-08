@@ -8,54 +8,56 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=2" />
+  <link rel="stylesheet" href="/topbar.css" />
 </head>
 <body>
+  <!-- Shared Top Navigation Bar -->
+  <header class="app-topbar">
+    <div class="app-topbar-brand">
+      <div class="app-topbar-logo" aria-hidden="true">AI</div>
+      <div class="app-topbar-brand-text">
+        <h1 class="app-topbar-title">
+          Telehealth &amp; Connectivity Equity Planner
+          <span id="state-pilot-badge" class="app-topbar-badge">Loading…</span>
+        </h1>
+        <p class="app-topbar-subtitle" id="state-focus-subtitle">Loading BigQuery ML &amp; Google Maps…</p>
+      </div>
+    </div>
+
+    <div class="app-topbar-controls">
+      <nav class="app-topbar-nav" aria-label="Workspace view">
+        <a href="/agent" id="nav-agent-link" class="app-topbar-tab">
+          Budget &amp; Equity
+        </a>
+        <a href="/" id="nav-explorer-link" class="app-topbar-tab is-active" aria-current="page">
+          <span class="app-topbar-tab-dot" aria-hidden="true"></span>
+          Deep Dive Data Explorer
+        </a>
+      </nav>
+
+      <div class="app-topbar-state">
+        <label for="state-select" class="app-topbar-state-label">State</label>
+        <select id="state-select" class="app-topbar-select" aria-label="Select state dataset"></select>
+      </div>
+
+      <button id="refresh-btn" type="button" class="app-topbar-btn" title="Bypass cache and re-query BigQuery">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+          <path d="M21 3v5h-5"/>
+          <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+          <path d="M8 16H3v5"/>
+        </svg>
+        <span class="app-topbar-btn-label">Refresh</span>
+      </button>
+
+      <div class="app-topbar-status" id="bq-source-pill" title="Live BigQuery ML status">
+        <span id="bq-status-dot" class="app-topbar-status-dot is-live"></span>
+        <span id="bq-source-text">BigQuery ML Active</span>
+      </div>
+    </div>
+  </header>
+
   <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
-        </div>
-        <div>
-          <h1 class="brand-title">Telehealth &amp; Digital Connectivity Equity Planner</h1>
-          <p class="brand-sub" id="state-focus-subtitle">Loading BigQuery ML &amp; Google Maps…</p>
-        </div>
-      </div>
-
-      <div class="topbar-controls">
-        <nav class="ui-switcher" aria-label="Workspace view">
-          <a href="/agent" id="nav-agent-link" class="ui-switch-tab">
-            <span class="ui-switch-dot" aria-hidden="true"></span>
-            Budget &amp; Equity
-          </a>
-          <a href="/" id="nav-explorer-link" class="ui-switch-tab active" aria-current="page">
-            Deep Dive Data Explorer
-          </a>
-        </nav>
-
-        <div class="bq-pill audit-safe-pill" id="audit-guard-pill" title="Verified via BigQuery ML.FEATURE_INFO">
-          <span class="status-dot"></span>
-          <span id="audit-guard-text">0 audit_* cols in BQML</span>
-        </div>
-
-        <div class="state-picker-wrap">
-          <label for="state-select" class="control-label">State</label>
-          <select id="state-select" class="select-input state-select" aria-label="Select state dataset"></select>
-        </div>
-
-        <div class="bq-pill" id="bq-source-pill" title="Live BigQuery backend dataset">
-          <span id="bq-source-text">BigQuery</span>
-        </div>
-
-        <button id="refresh-btn" class="btn-secondary" title="Bypass cache and re-query BigQuery">
-          Refresh BQ
-        </button>
-      </div>
-    </header>
 
     <!-- KPI Strip -->
     <section class="kpi-strip" aria-label="State summary metrics">

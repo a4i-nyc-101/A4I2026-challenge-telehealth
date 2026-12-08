@@ -186,6 +186,8 @@ describe('Mobile-ready Cloud Run API', () => {
     const explorerHtml = await explorerRes.text();
     assert.match(explorerHtml, /href="\/agent"/);
     assert.match(explorerHtml, /Budget &amp; Equity/);
+    assert.match(explorerHtml, /href="\/topbar\.css"/);
+    assert.match(explorerHtml, /class="app-topbar"/);
     assert.doesNotMatch(explorerHtml, /href="\/console"/);
 
     const explorerAliasRes = await fetch(`${baseUrl}/explorer`);
@@ -197,14 +199,25 @@ describe('Mobile-ready Cloud Run API', () => {
     const agentRes = await fetch(`${baseUrl}/agent`);
     assert.equal(agentRes.status, 200);
     const agentHtml = await agentRes.text();
-    assert.match(agentHtml, /Telehealth Policy Agent/);
+    assert.match(agentHtml, /Telehealth Agent/);
     assert.match(agentHtml, /Budget &amp; Equity/);
     assert.match(agentHtml, /Post-Output Equity Audit/);
     assert.match(agentHtml, /id="budgetSlider"/);
     assert.match(agentHtml, /src="\/agent\.js"/);
+    assert.match(agentHtml, /href="\/topbar\.css"/);
+    assert.match(agentHtml, /class="app-topbar"/);
     assert.doesNotMatch(agentHtml, /leaflet/i);
     assert.doesNotMatch(agentHtml, /href="\/console"/);
     assert.match(agentHtml, /href="\/"/);
+    // Verify 3-vertical-column order: Map (left) -> Priority Tracts / Budget & Equity (middle) -> Policy Agent Chat (right)
+    const mapIdx = agentHtml.indexOf('id="map"');
+    const budgetIdx = agentHtml.indexOf('id="budgetPane"');
+    const chatIdx = agentHtml.indexOf('id="chatMessages"');
+    assert.ok(mapIdx > 0 && budgetIdx > mapIdx && chatIdx > budgetIdx, 'Expected 3-column order: map -> budget/tracts -> chat');
+
+    const topbarCssRes = await fetch(`${baseUrl}/topbar.css`);
+    assert.equal(topbarCssRes.status, 200);
+    assert.match(topbarCssRes.headers.get('content-type') || '', /text\/css/);
 
     const agentSlashRes = await fetch(`${baseUrl}/agent/`);
     assert.equal(agentSlashRes.status, 200);

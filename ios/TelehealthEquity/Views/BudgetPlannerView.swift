@@ -2,24 +2,41 @@ import SwiftUI
 
 struct BudgetPlannerView: View {
     @Bindable var viewModel: EquityViewModel
+    @FocusState private var isPromptFocused: Bool
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    budgetControlCard
-                    if let plan = viewModel.allocationPlan {
-                        allocationSummaryCard(plan)
-                        fundedTractsCard(plan)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        budgetControlCard
+                        if let plan = viewModel.allocationPlan {
+                            allocationSummaryCard(plan)
+                            fundedTractsCard(plan)
+                        }
+                        if let audit = viewModel.overview?.equityAudit {
+                            equityAuditCard(audit)
+                        }
+                        equityAgentCard
+                            .id("agentCardBottom")
                     }
-                    if let audit = viewModel.overview?.equityAudit {
-                        equityAuditCard(audit)
-                    }
-                    equityAgentCard
+                    .padding()
                 }
-                .padding()
+                .scrollDismissesKeyboard(.interactively)
+                .background(Color(.systemGroupedBackground))
+                .onChange(of: viewModel.agentReply) { _, newValue in
+                    guard newValue != nil else { return }
+                    withAnimation {
+                        proxy.scrollTo("agentCardBottom", anchor: .bottom)
+                    }
+                }
+                .onChange(of: viewModel.isAskingAgent) { _, asking in
+                    guard asking else { return }
+                    withAnimation {
+                        proxy.scrollTo("agentCardBottom", anchor: .bottom)
+                    }
+                }
             }
-            .background(Color(.systemGroupedBackground))
             .navigationTitle("Budget & Equity")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -202,8 +219,17 @@ struct BudgetPlannerView: View {
             HStack(spacing: 8) {
                 TextField("Ask about budget, tracts, or equity…", text: $viewModel.agentPrompt)
                     .textFieldStyle(.roundedBorder)
-                    .font(.caption)
+                    .font(.subheadline)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.send)
+                    .focused($isPromptFocused)
+                    .onSubmit {
+                        isPromptFocused = false
+                        Task { await viewModel.askAgent() }
+                    }
                 Button {
+                    isPromptFocused = false
                     Task { await viewModel.askAgent() }
                 } label: {
                     if viewModel.isAskingAgent {
@@ -216,8 +242,18 @@ struct BudgetPlannerView: View {
                 .disabled(viewModel.isAskingAgent || viewModel.agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
-            if let reply = viewModel.agentReply {
-                Text(reply)
+            if viewModel.isAskingAgent {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Consulting ADK + MCP Policy Agent…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+            } else if let reply = viewModel.agentReply {
+                formattedReplyView(reply)
                     .font(.caption)
                     .foregroundStyle(.primary)
                     .textSelection(.enabled)
@@ -230,12 +266,26 @@ struct BudgetPlannerView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
+    @ViewBuilder
+    private func formattedReplyView(_ reply: String) -> some View {
+        if let attributed = try? AttributedString(
+            markdown: reply,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            Text(attributed)
+        } else {
+            Text(reply)
+        }
+    }
+
     private func quickPromptButton(_ title: String, action: @escaping () async -> Void) -> some View {
         Button(title) {
+            isPromptFocused = false
             Task { await action() }
         }
         .font(.caption2.weight(.semibold))
         .buttonStyle(.bordered)
         .controlSize(.small)
+        .disabled(viewModel.isAskingAgent)
     }
 }
