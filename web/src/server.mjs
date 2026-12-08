@@ -1,9 +1,11 @@
 /**
  * Cloud Run-ready HTTP server for the Digital Connectivity & Telehealth Access Equity explorer.
- * Serves the static frontend + live BigQuery-backed JSON APIs with gzip compression and TTL caching.
+ * Serves the static web frontend + live BigQuery-backed JSON APIs (Web, iOS, Android)
+ * with gzip compression, ETag / HTTP caching, CORS, and 5-minute TTL caching.
  */
 
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,9 +13,12 @@ import zlib from 'node:zlib';
 import { CONFIG, STATE_CATALOG, datasetNameForState, validateStateCode } from './config.mjs';
 import { listDatasets } from './bigquery.mjs';
 import { fetchStateOverview } from './queries.mjs';
+import { generateAssistantResponse } from './assistant.mjs';
+import { TIER_CATALOG, FEATURE_LABELS, computeBudgetAllocation } from './allocation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
+const OPENAPI_PATH = path.resolve(__dirname, '../openapi.yaml');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -21,85 +26,83 @@ const MIME_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.yaml': 'application/yaml; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
 
-// In-memory TTL caches
-const stateDataCache = new Map();
-let discoveredStatesCache = { expiresAt: 0, states: null };
-
-async function discoverAvailableStates({ forceRefresh = false } = {}) {
-  if (!forceRefresh && discoveredStatesCache.states && Date.now() < discoveredStatesCache.expiresAt) {
-    return discoveredStatesCache.states;
-  }
-
-  const prefix = `${CONFIG.datasetPrefix}_`;
-  let bqDatasetIds = new Set();
-
-  try {
-    const datasets = await listDatasets({ projectId: CONFIG.projectId });
-    for (const ds of datasets) {
-      if (ds.datasetId) bqDatasetIds.add(ds.datasetId);
-    }
-  } catch (err) {
-    console.warn('[states] Could not list BigQuery datasets; falling back to catalog:', err.message);
-  }
-
-  const discoveredCodes = new Set();
-  for (const dsId of bqDatasetIds) {
-    if (dsId.startsWith(prefix)) {
-      const suffix = dsId.slice(prefix.length).toUpperCase();
-      if (/^[A-Z]{2}$/.test(suffix)) {
-        discoveredCodes.add(suffix);
-      }
-    }
-  }
-
-  // Always include catalog states (marked with loaded=true/false) so users can see
-  // both active states and expansion readiness.
-  const allCodes = new Set([...Object.keys(STATE_CATALOG), ...discoveredCodes]);
-
-  const states = [...allCodes]
-    .filter((code) => CONFIG.enabledStates.length === 0 || CONFIG.enabledStates.includes(code))
-    .map((code) => {
-      const dsName = datasetNameForState(code);
-      const catalog = STATE_CATALOG[code];
-      const loaded = bqDatasetIds.size === 0 ? Boolean(catalog) : bqDatasetIds.has(dsName);
-      return {
-        code,
-        name: catalog?.name || code,
-        fips: catalog?.fips || '',
-        dataset: dsName,
-        focusArea: catalog?.focusArea || `BigQuery dataset ${dsName}`,
-        highlight: catalog?.highlight || 'Loaded state dataset',
-        loaded,
-        isDefault: code === CONFIG.defaultState,
-      };
-    })
-    .filter((s) => s.loaded)
-    .sort((a, b) => {
-      if (a.isDefault) return -1;
-      if (b.isDefault) return 1;
-      return a.name.localeCompare(b.name);
-    });
-
-  discoveredStatesCache = {
-    states,
-    expiresAt: Date.now() + CONFIG.cacheTtlMs,
+function buildCorsHeaders() {
+  return {
+    'Access-Control-Allow-Origin': CONFIG.corsOrigin || '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, If-None-Match, X-Refresh-Token, X-Client-Platform',
+    'Access-Control-Expose-Headers': 'ETag, X-Cache, X-API-Version',
   };
-  return states;
 }
 
-function sendJson(req, res, statusCode, payload, extraHeaders = {}) {
+function isRefreshAuthorized(req, searchParams) {
+  if (searchParams.get('refresh') !== '1') return false;
+  if (CONFIG.allowPublicRefresh) return true;
+  if (CONFIG.refreshToken && req.headers['x-refresh-token'] === CONFIG.refreshToken) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeApiPath(pathname) {
+  // Support both `/api/...` (legacy web) and `/api/v1/...` (versioned mobile/public clients)
+  if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+    return `/api${pathname.slice('/api/v1'.length)}`;
+  }
+  return pathname;
+}
+
+async function readJsonBody(req, maxBytes = 64 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      const err = new Error('Request payload too large');
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  if (chunks.length === 0) return {};
+  const text = Buffer.concat(chunks).toString('utf-8').trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const err = new Error('Invalid JSON request body');
+    err.status = 400;
+    throw err;
+  }
+}
+
+function sendJson(req, res, statusCode, payload, { extraHeaders = {}, cacheSeconds = 0, enableEtag = false } = {}) {
   const body = Buffer.from(JSON.stringify(payload), 'utf-8');
   const acceptEncoding = req.headers['accept-encoding'] || '';
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': cacheSeconds > 0 ? `public, max-age=${cacheSeconds}, stale-while-revalidate=${cacheSeconds}` : 'no-cache',
+    'X-API-Version': CONFIG.apiVersion,
+    ...buildCorsHeaders(),
     ...extraHeaders,
   };
+
+  if (enableEtag && statusCode === 200) {
+    const hash = crypto.createHash('sha256').update(body).digest('base64url').slice(0, 16);
+    const etag = `W/"${hash}"`;
+    headers.ETag = etag;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+  }
 
   if (acceptEncoding.includes('gzip') && body.length > 1024) {
     const zipped = zlib.gzipSync(body);
@@ -163,75 +166,279 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const { pathname, searchParams } = urlObj;
+/**
+ * Factory creating the HTTP server with injectable data providers (for unit testing).
+ */
+export function createAppServer({
+  listDatasetsFn = listDatasets,
+  fetchStateOverviewFn = fetchStateOverview,
+} = {}) {
+  const stateDataCache = new Map();
+  let discoveredStatesCache = { expiresAt: 0, states: null };
 
-  try {
-    // Cloud Run & local health check (/healthz is reserved by Google Frontend on Cloud Run)
-    if (pathname === '/api/health' || pathname === '/healthz') {
-      return sendJson(req, res, 200, {
-        status: 'ok',
-        projectId: CONFIG.projectId,
-        defaultState: CONFIG.defaultState,
-      });
+  async function discoverAvailableStates({ forceRefresh = false } = {}) {
+    if (!forceRefresh && discoveredStatesCache.states && Date.now() < discoveredStatesCache.expiresAt) {
+      return discoveredStatesCache.states;
     }
 
-    // App configuration & dynamically discovered BigQuery states
-    if (pathname === '/api/states' && req.method === 'GET') {
-      const refresh = searchParams.get('refresh') === '1';
-      const states = await discoverAvailableStates({ forceRefresh: refresh });
-      return sendJson(req, res, 200, {
-        projectId: CONFIG.projectId,
-        bqLocation: CONFIG.bqLocation,
-        datasetPrefix: CONFIG.datasetPrefix,
-        defaultState: states.some((s) => s.code === CONFIG.defaultState)
-          ? CONFIG.defaultState
-          : states[0]?.code || CONFIG.defaultState,
-        states,
-      });
-    }
+    const prefix = `${CONFIG.datasetPrefix}_`;
+    const bqDatasetIds = new Set();
 
-    // Live BigQuery state dataset overview
-    const stateMatch = pathname.match(/^\/api\/states\/([a-zA-Z]{2})\/data$/);
-    if (stateMatch && req.method === 'GET') {
-      const stateCode = validateStateCode(stateMatch[1]);
-      if (!stateCode) {
-        return sendJson(req, res, 400, { error: 'Invalid 2-letter state code' });
+    try {
+      const datasets = await listDatasetsFn({ projectId: CONFIG.projectId });
+      for (const ds of datasets) {
+        if (ds.datasetId) bqDatasetIds.add(ds.datasetId);
       }
-      if (CONFIG.enabledStates.length > 0 && !CONFIG.enabledStates.includes(stateCode)) {
-        return sendJson(req, res, 403, { error: `State ${stateCode} is not enabled on this deployment` });
-      }
+    } catch (err) {
+      console.warn('[states] Could not list BigQuery datasets; falling back to catalog:', err.message);
+    }
 
-      const refresh = searchParams.get('refresh') === '1';
-      const cached = stateDataCache.get(stateCode);
-      if (!refresh && cached && Date.now() < cached.expiresAt) {
-        return sendJson(req, res, 200, cached.data, { 'X-Cache': 'HIT' });
+    const discoveredCodes = new Set();
+    for (const dsId of bqDatasetIds) {
+      if (dsId.startsWith(prefix)) {
+        const suffix = dsId.slice(prefix.length).toUpperCase();
+        if (/^[A-Z]{2}$/.test(suffix)) {
+          discoveredCodes.add(suffix);
+        }
       }
+    }
 
-      const data = await fetchStateOverview(stateCode);
-      stateDataCache.set(stateCode, {
-        data,
-        expiresAt: Date.now() + CONFIG.cacheTtlMs,
+    const allCodes = new Set([...Object.keys(STATE_CATALOG), ...discoveredCodes]);
+
+    const states = [...allCodes]
+      .filter((code) => CONFIG.enabledStates.length === 0 || CONFIG.enabledStates.includes(code))
+      .map((code) => {
+        const dsName = datasetNameForState(code);
+        const catalog = STATE_CATALOG[code];
+        const loaded = bqDatasetIds.size === 0 ? Boolean(catalog) : bqDatasetIds.has(dsName);
+        return {
+          code,
+          name: catalog?.name || code,
+          fips: catalog?.fips || '',
+          dataset: dsName,
+          focusArea: catalog?.focusArea || `BigQuery dataset ${dsName}`,
+          highlight: catalog?.highlight || 'Loaded state dataset',
+          center: catalog?.center || null,
+          zoom: catalog?.zoom || null,
+          loaded,
+          isDefault: code === CONFIG.defaultState,
+        };
+      })
+      .filter((s) => s.loaded)
+      .sort((a, b) => {
+        if (a.isDefault) return -1;
+        if (b.isDefault) return 1;
+        return a.name.localeCompare(b.name);
       });
-      return sendJson(req, res, 200, data, { 'X-Cache': 'MISS' });
-    }
 
-    if (pathname.startsWith('/api/')) {
-      return sendJson(req, res, 404, { error: `Unknown API route: ${pathname}` });
-    }
-
-    return await serveStatic(req, res, pathname);
-  } catch (err) {
-    console.error(`[error] ${req.method} ${pathname}:`, err);
-    return sendJson(req, res, err.status || 500, {
-      error: err.message || 'Internal server error',
-    });
+    discoveredStatesCache = {
+      states,
+      expiresAt: Date.now() + CONFIG.cacheTtlMs,
+    };
+    return states;
   }
-});
 
-server.listen(CONFIG.port, CONFIG.host, () => {
-  console.log(
-    `[telehealth-web] Listening on http://${CONFIG.host}:${CONFIG.port} (project=${CONFIG.projectId}, defaultState=${CONFIG.defaultState})`
-  );
-});
+  async function getCachedStateData(stateCode, { includeGeometry = true, simplifyMeters = 0, refresh = false } = {}) {
+    const cacheKey = `${stateCode}:geom=${includeGeometry ? 1 : 0}:simp=${simplifyMeters}`;
+    const cached = stateDataCache.get(cacheKey);
+    if (!refresh && cached && Date.now() < cached.expiresAt) {
+      return { data: cached.data, cacheStatus: 'HIT' };
+    }
+
+    // If caller wants summary without geometry and full data is already warm in cache, project cheaply!
+    if (!refresh && !includeGeometry) {
+      const fullCached = stateDataCache.get(`${stateCode}:geom=1:simp=0`);
+      if (fullCached && Date.now() < fullCached.expiresAt) {
+        const projected = { ...fullCached.data, tractsGeoJson: null };
+        return { data: projected, cacheStatus: 'HIT' };
+      }
+    }
+
+    const data = await fetchStateOverviewFn(stateCode, { includeGeometry, simplifyMeters });
+    stateDataCache.set(cacheKey, {
+      data,
+      expiresAt: Date.now() + CONFIG.cacheTtlMs,
+    });
+    return { data, cacheStatus: 'MISS' };
+  }
+
+  const cacheSeconds = Math.max(0, Math.floor(CONFIG.cacheTtlMs / 1000));
+
+  return http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const rawPathname = urlObj.pathname;
+    const pathname = normalizeApiPath(rawPathname);
+    const { searchParams } = urlObj;
+
+    // Handle CORS preflight requests for hybrid/web clients
+    if (req.method === 'OPTIONS' && rawPathname.startsWith('/api')) {
+      res.writeHead(204, buildCorsHeaders());
+      res.end();
+      return;
+    }
+
+    try {
+      // Cloud Run & local health check (/healthz is reserved by Google Frontend on Cloud Run)
+      if (pathname === '/api/health' || rawPathname === '/healthz') {
+        return sendJson(req, res, 200, {
+          status: 'ok',
+          apiVersion: CONFIG.apiVersion,
+          projectId: CONFIG.projectId,
+          defaultState: CONFIG.defaultState,
+        });
+      }
+
+      // OpenAPI contract endpoint for mobile SDK / client tooling
+      if (pathname === '/api/openapi.yaml' && req.method === 'GET') {
+        const yaml = await fs.readFile(OPENAPI_PATH);
+        res.writeHead(200, {
+          'Content-Type': 'application/yaml; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          ...buildCorsHeaders(),
+        });
+        res.end(yaml);
+        return;
+      }
+
+      // App configuration, shared tier/feature metadata, & dynamically discovered BigQuery states
+      if (pathname === '/api/states' && req.method === 'GET') {
+        const refresh = isRefreshAuthorized(req, searchParams);
+        const states = await discoverAvailableStates({ forceRefresh: refresh });
+        const platform = (searchParams.get('platform') || req.headers['x-client-platform'] || 'web')
+          .toString()
+          .toLowerCase();
+        const isNativeMobile = platform === 'ios' || platform === 'android';
+
+        return sendJson(
+          req,
+          res,
+          200,
+          {
+            apiVersion: CONFIG.apiVersion,
+            projectId: CONFIG.projectId,
+            bqLocation: CONFIG.bqLocation,
+            datasetPrefix: CONFIG.datasetPrefix,
+            // Native mobile apps must use platform-restricted keys (Bundle ID / SHA-1) or MapKit/MapLibre
+            googleMapsApiKey: isNativeMobile ? '' : CONFIG.googleMapsApiKey,
+            defaultState: states.some((s) => s.code === CONFIG.defaultState)
+              ? CONFIG.defaultState
+              : states[0]?.code || CONFIG.defaultState,
+            tierCatalog: TIER_CATALOG,
+            featureLabels: FEATURE_LABELS,
+            states,
+          },
+          { cacheSeconds, enableEtag: true }
+        );
+      }
+
+      // Live BigQuery state dataset overview (supports ?includeGeometry=0 and ?simplify=1 for mobile)
+      const stateDataMatch = pathname.match(/^\/api\/states\/([a-zA-Z]{2})\/(data|summary)$/);
+      if (stateDataMatch && req.method === 'GET') {
+        const stateCode = validateStateCode(stateDataMatch[1]);
+        const routeKind = stateDataMatch[2];
+        if (!stateCode) {
+          return sendJson(req, res, 400, { error: 'Invalid 2-letter state code' });
+        }
+        if (CONFIG.enabledStates.length > 0 && !CONFIG.enabledStates.includes(stateCode)) {
+          return sendJson(req, res, 403, { error: `State ${stateCode} is not enabled on this deployment` });
+        }
+
+        const includeGeometry =
+          routeKind === 'summary' ? false : searchParams.get('includeGeometry') !== '0';
+        const simplifyMeters =
+          searchParams.get('simplify') === '1'
+            ? 150
+            : Number.parseInt(searchParams.get('simplifyMeters') || '0', 10) || 0;
+        const refresh = isRefreshAuthorized(req, searchParams);
+
+        const { data, cacheStatus } = await getCachedStateData(stateCode, {
+          includeGeometry,
+          simplifyMeters,
+          refresh,
+        });
+        return sendJson(req, res, 200, data, {
+          extraHeaders: { 'X-Cache': cacheStatus },
+          cacheSeconds,
+          enableEtag: true,
+        });
+      }
+
+      // Single census tract detail lookup (lightweight for mobile deep-links / detail screens)
+      const tractMatch = pathname.match(/^\/api\/states\/([a-zA-Z]{2})\/tracts\/([0-9]{11})$/);
+      if (tractMatch && req.method === 'GET') {
+        const stateCode = validateStateCode(tractMatch[1]);
+        const geoid = tractMatch[2];
+        if (!stateCode) {
+          return sendJson(req, res, 400, { error: 'Invalid 2-letter state code' });
+        }
+        if (CONFIG.enabledStates.length > 0 && !CONFIG.enabledStates.includes(stateCode)) {
+          return sendJson(req, res, 403, { error: `State ${stateCode} is not enabled on this deployment` });
+        }
+        const { data, cacheStatus } = await getCachedStateData(stateCode, { includeGeometry: false });
+        const tracts = data.tracts || (data.tractsGeoJson?.features || []).map((f) => f.properties);
+        const tract = tracts.find((t) => t.census_tract_geoid === geoid);
+        if (!tract) {
+          return sendJson(req, res, 404, { error: `Census tract ${geoid} not found in ${stateCode}` });
+        }
+        return sendJson(
+          req,
+          res,
+          200,
+          { stateCode, meta: data.meta, tract },
+          { extraHeaders: { 'X-Cache': cacheStatus }, cacheSeconds, enableEtag: true }
+        );
+      }
+
+      // Shared budget-constrained intervention allocator + grant board memo (Web, iOS, Android)
+      const allocateMatch = pathname.match(/^\/api\/states\/([a-zA-Z]{2})\/allocate$/);
+      if (allocateMatch && req.method === 'POST') {
+        const stateCode = validateStateCode(allocateMatch[1]);
+        if (!stateCode) {
+          return sendJson(req, res, 400, { error: 'Invalid 2-letter state code' });
+        }
+        if (CONFIG.enabledStates.length > 0 && !CONFIG.enabledStates.includes(stateCode)) {
+          return sendJson(req, res, 403, { error: `State ${stateCode} is not enabled on this deployment` });
+        }
+        const body = await readJsonBody(req);
+        const { data } = await getCachedStateData(stateCode, { includeGeometry: false });
+        const plan = computeBudgetAllocation(data, body);
+        return sendJson(req, res, 200, plan);
+      }
+
+      // Policy Assistant & Staff Care Navigator conversational endpoint
+      if (pathname === '/api/chat' && req.method === 'POST') {
+        const payload = await readJsonBody(req);
+        const replyHtml = generateAssistantResponse({
+          prompt: payload.prompt || payload.message || '',
+          stateCode: payload.stateCode || CONFIG.defaultState,
+          selectedTract: payload.selectedTract || null,
+        });
+        return sendJson(req, res, 200, { response: replyHtml, ok: true });
+      }
+
+      if (pathname.startsWith('/api/')) {
+        return sendJson(req, res, 404, { error: `Unknown API route: ${rawPathname}` });
+      }
+
+      return await serveStatic(req, res, rawPathname);
+    } catch (err) {
+      console.error(`[error] ${req.method} ${rawPathname}:`, err);
+      return sendJson(req, res, err.status || 500, {
+        error: err.message || 'Internal server error',
+      });
+    }
+  });
+}
+
+// Only auto-start listener when executed directly as the entrypoint (not when imported in tests)
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  const server = createAppServer();
+  server.listen(CONFIG.port, CONFIG.host, () => {
+    console.log(
+      `[telehealth-web] Listening on http://${CONFIG.host}:${CONFIG.port} (project=${CONFIG.projectId}, defaultState=${CONFIG.defaultState})`
+    );
+  });
+}

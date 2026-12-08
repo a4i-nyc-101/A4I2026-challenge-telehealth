@@ -5,8 +5,9 @@
 # for all 6 starter states (MS, AL, GA, TX, CA, NY).
 #
 # Usage:
-#   bash scripts/load_all_states.sh                # load all 6 state datasets
-#   bash scripts/load_all_states.sh --with-bqml    # load all 6 state datasets + train checkup_gap_model
+#   bash scripts/load_all_states.sh                   # load all 6 state datasets
+#   bash scripts/load_all_states.sh --with-bqml       # load + train production checkup_gap_model (6x)
+#   bash scripts/load_all_states.sh --with-candidates # load + train all 3 candidate models (6x)
 #
 set -euo pipefail
 
@@ -14,6 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DATA_DIR="${REPO_ROOT}/data"
 SQL_TEMPLATE="${REPO_ROOT}/sql/bqml_pipeline.sql"
+CANDIDATE_TEMPLATE="${REPO_ROOT}/sql/03_candidate_models.sql"
 
 BQ_BIN="${BQ_BIN:-bq}"
 GCLOUD_BIN="${GCLOUD_BIN:-gcloud}"
@@ -27,9 +29,13 @@ if [[ -z "${PROJECT_ID}" || "${PROJECT_ID}" == "(unset)" ]]; then
 fi
 
 WITH_BQML=0
-if [[ "${1:-}" == "--with-bqml" ]]; then
-  WITH_BQML=1
-fi
+WITH_CANDIDATES=0
+for arg in "$@"; do
+  case "${arg}" in
+    --with-bqml) WITH_BQML=1 ;;
+    --with-candidates) WITH_BQML=1; WITH_CANDIDATES=1 ;;
+  esac
+done
 
 STATES="MS:ms AL:al GA:ga TX:tx CA:ca NY:ny"
 STAGE_DS="${DATASET_PREFIX}_ms"
@@ -99,4 +105,16 @@ if [[ "${WITH_BQML}" -eq 1 ]]; then
   done
   printf '%s\n' "${BQML_SQL}" | "${BQ_BIN}" --project_id="${PROJECT_ID}" --location="${LOCATION}" query --use_legacy_sql=false --format=none
   echo "All 6 checkup_gap_model BQML models trained."
+fi
+
+if [[ "${WITH_CANDIDATES}" -eq 1 ]]; then
+  echo "Training candidate benchmark models (Elastic Net + Boosted Tree) across all 6 datasets..."
+  for pair in ${STATES}; do
+    st="${pair##*:}"
+    ds="${DATASET_PREFIX}_${st}"
+    echo "  Benchmarking ${ds}..."
+    sed -e "s/\${PROJECT}/${PROJECT_ID}/g" -e "s/\${DATASET}/${ds}/g" "${CANDIDATE_TEMPLATE}" \
+      | "${BQ_BIN}" --project_id="${PROJECT_ID}" --location="${LOCATION}" query --use_legacy_sql=false --format=pretty
+  done
+  echo "All candidate models trained and evaluated."
 fi

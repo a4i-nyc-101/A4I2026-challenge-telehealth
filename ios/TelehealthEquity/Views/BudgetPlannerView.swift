@@ -1,0 +1,170 @@
+import SwiftUI
+
+struct BudgetPlannerView: View {
+    @Bindable var viewModel: EquityViewModel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    budgetControlCard
+                    if let plan = viewModel.allocationPlan {
+                        allocationSummaryCard(plan)
+                        fundedTractsCard(plan)
+                    }
+                    if let audit = viewModel.overview?.equityAudit {
+                        equityAuditCard(audit)
+                    }
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Budget & Equity")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if let memo = viewModel.allocationPlan?.memoMarkdown {
+                        ShareLink(item: memo) {
+                            Label("Share Memo", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    StatePickerMenu(viewModel: viewModel)
+                }
+            }
+        }
+    }
+
+    private var budgetControlCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Grant Budget")
+                    .font(.headline)
+                Spacer()
+                Text("$\(Int(viewModel.budgetUsd).formatted())")
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            Slider(value: $viewModel.budgetUsd, in: 250_000...5_000_000, step: 50_000) { editing in
+                if !editing {
+                    Task { await viewModel.recomputeBudget() }
+                }
+            }
+
+            Toggle("Rural tracts only", isOn: $viewModel.budgetRuralOnly)
+                .onChange(of: viewModel.budgetRuralOnly) { _, _ in
+                    Task { await viewModel.recomputeBudget() }
+                }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func allocationSummaryCard(_ plan: AllocationPlanResponse) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Allocation Summary")
+                .font(.headline)
+            HStack(spacing: 12) {
+                summaryMetric("Allocated", "$\(Int(plan.spentUsd).formatted())")
+                summaryMetric("Tracts Funded", "\(plan.fundedTractCount)")
+                summaryMetric("Residents", plan.fundedPopulation.formatted())
+            }
+            Text("\(plan.fundedRuralPct)% rural · \(plan.doubleJeopardyFunded) Double-Jeopardy deserts · $\(Int(plan.remainingUsd).formatted()) unspent")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if !plan.tierBreakdown.isEmpty {
+                Divider()
+                ForEach(plan.tierBreakdown) { row in
+                    HStack {
+                        TierBadge(tier: row.tier, text: row.shortLabel)
+                        Text("×\(row.count)")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Text("$\(Int(row.subtotalUsd).formatted())")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func summaryMetric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.weight(.bold).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fundedTractsCard(_ plan: AllocationPlanResponse) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Top Funded Tracts")
+                .font(.headline)
+            ForEach(plan.fundedTracts.prefix(8)) { item in
+                Button {
+                    viewModel.selectTract(byGeoid: item.census_tract_geoid)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tract \(item.census_tract_geoid) · \(item.county_name)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(item.top_driver)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Text("$\(Int(item.unit_cost_usd).formatted())")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                Divider()
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func equityAuditCard(_ audit: EquityAudit) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Post-Output Equity Audit")
+                .font(.headline)
+            Text(audit.note)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            auditRow("Rural Share", base: audit.stateBaseline.ruralShare, top: audit.topQuartileGap.ruralShare, dj: audit.doubleJeopardy.ruralShare)
+            auditRow("Poverty Rate", base: audit.stateBaseline.avgPovertyRate, top: audit.topQuartileGap.avgPovertyRate, dj: audit.doubleJeopardy.avgPovertyRate)
+            auditRow("No Internet", base: audit.stateBaseline.avgNoInternetShare, top: audit.topQuartileGap.avgNoInternetShare, dj: audit.doubleJeopardy.avgNoInternetShare)
+            auditRow("Black Pop Share", base: audit.stateBaseline.auditBlackShare, top: audit.topQuartileGap.auditBlackShare, dj: audit.doubleJeopardy.auditBlackShare)
+            auditRow("Hispanic Pop Share", base: audit.stateBaseline.auditHispanicShare, top: audit.topQuartileGap.auditHispanicShare, dj: audit.doubleJeopardy.auditHispanicShare)
+            auditRow("White Pop Share", base: audit.stateBaseline.auditWhiteShare, top: audit.topQuartileGap.auditWhiteShare, dj: audit.doubleJeopardy.auditWhiteShare)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func auditRow(_ label: String, base: Double, top: Double, dj: Double) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .frame(width: 118, alignment: .leading)
+            Spacer()
+            Text(String(format: "State %.0f%%", base * 100))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Text(String(format: "Top25 %.0f%%", top * 100))
+                .font(.caption2.weight(.semibold).monospacedDigit())
+            Text(String(format: "DJ %.0f%%", dj * 100))
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.red)
+        }
+    }
+}

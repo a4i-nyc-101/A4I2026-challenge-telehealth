@@ -13,6 +13,7 @@ export const CONFIG = {
   bqLocation: process.env.A4I_LOCATION || 'US',
   datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
   defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
+  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").
   // When empty, all discovered `a4i_telehealth_<xx>` datasets in BigQuery are available.
   enabledStates: (process.env.ENABLED_STATES || '')
@@ -20,6 +21,13 @@ export const CONFIG = {
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean),
   cacheTtlMs: Number.parseInt(process.env.CACHE_TTL_MS || String(5 * 60 * 1000), 10),
+  // Mobile & cross-origin API settings
+  apiVersion: '1.0',
+  corsOrigin: (process.env.CORS_ORIGIN || '*').trim(),
+  // Guard `?refresh=1` against unauthenticated BigQuery cost amplification in production.
+  // Defaults to true for local development; set ALLOW_PUBLIC_REFRESH=false + REFRESH_TOKEN in production.
+  allowPublicRefresh: (process.env.ALLOW_PUBLIC_REFRESH || 'true').trim().toLowerCase() !== 'false',
+  refreshToken: (process.env.REFRESH_TOKEN || '').trim(),
 };
 
 /**

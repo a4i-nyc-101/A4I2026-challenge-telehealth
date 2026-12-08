@@ -1,4 +1,5 @@
 """Telehealth & Digital Equity Planning Agent package."""
+from . import agent
 
 from .bq_explain_tool import (
     BigQueryExplainPredictTool,

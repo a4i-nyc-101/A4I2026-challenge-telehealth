@@ -24,12 +24,28 @@ echo "  Default state : ${DEFAULT_STATE}"
 echo "  Enabled states: ${ENABLED_STATES:-<all discovered ${DATASET_PREFIX}_* datasets>}"
 echo
 
+GCLOUD_BIN="${GCLOUD_BIN:-gcloud}"
+
+# Auto-discover the restricted Maps JS API key in the GCP project if GOOGLE_MAPS_API_KEY is unset
+if [[ -z "${GOOGLE_MAPS_API_KEY:-}" ]]; then
+  KEY_NAME="$("${GCLOUD_BIN}" services api-keys list \
+    --project="${PROJECT_ID}" \
+    --filter="displayName=a4i-telehealth-viz-maps-js" \
+    --format="value(name)" 2>/dev/null | head -n 1 || true)"
+  if [[ -n "${KEY_NAME}" ]]; then
+    GOOGLE_MAPS_API_KEY="$("${GCLOUD_BIN}" services api-keys get-key-string "${KEY_NAME}" \
+      --project="${PROJECT_ID}" \
+      --format="value(keyString)" 2>/dev/null || true)"
+  fi
+fi
+
 ENV_VARS="GCP_PROJECT=${PROJECT_ID},DEFAULT_STATE=${DEFAULT_STATE},A4I_DATASET_PREFIX=${DATASET_PREFIX},A4I_LOCATION=US"
+if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]]; then
+  ENV_VARS="${ENV_VARS},GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}"
+fi
 if [[ -n "${ENABLED_STATES}" ]]; then
   ENV_VARS="${ENV_VARS},ENABLED_STATES=${ENABLED_STATES}"
 fi
-
-GCLOUD_BIN="${GCLOUD_BIN:-gcloud}"
 
 "${GCLOUD_BIN}" run deploy "${SERVICE_NAME}" \
   --project="${PROJECT_ID}" \

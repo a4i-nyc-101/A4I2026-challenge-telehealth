@@ -1,0 +1,174 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createAppServer } from '../src/server.mjs';
+import { computeBudgetAllocation, TIER_CATALOG } from '../src/allocation.mjs';
+
+const SAMPLE_STATE_DATA = {
+  meta: {
+    code: 'MS',
+    name: 'Mississippi',
+    fips: '28',
+    dataset: 'a4i_telehealth_ms',
+    hasBqmlModel: true,
+    fetchedAt: '2026-12-08T16:00:00.000Z',
+  },
+  bqml: {
+    modelName: 'a4i_telehealth_ms.checkup_gap_model',
+    modelType: 'LINEAR_REG (L2=0.1, ENABLE_GLOBAL_EXPLAIN=TRUE)',
+    evaluation: { mae: 1.12, rmse: 1.45, r2_score: 0.42, explained_variance: 0.43 },
+    globalExplain: [{ feature: 'poverty_rate', attribution: 0.85 }],
+    trainedFeatures: ['poverty_rate', 'unserved_bsl_share'],
+    zeroAuditColumnsVerified: true,
+    zeroLeakageColumnsVerified: true,
+  },
+  summary: { totalTracts: 2, ruralTracts: 1, urbanTracts: 1, counties: ['Leflore County', 'Hinds County'] },
+  tracts: [
+    {
+      census_tract_geoid: '28083950100',
+      county_fips: '28083',
+      county_name: 'Leflore County',
+      rural_urban_context: 'Rural',
+      total_population: 3200,
+      checkup_gap_pct_pts: 3.4,
+      bqml_predicted_gap: 3.1,
+      intervention_tier: 'mobile_van',
+      intervention_label: 'Mobile Clinic Van & NEMT',
+      is_double_jeopardy: true,
+      primary_barrier: 'Unserved Broadband (<25/3 Mbps)',
+      bqml_top_attributions: [{ feature: 'unserved_bsl_share', attribution: 1.12 }],
+    },
+    {
+      census_tract_geoid: '28049001500',
+      county_fips: '28049',
+      county_name: 'Hinds County',
+      rural_urban_context: 'Urban Comparator',
+      total_population: 2948,
+      checkup_gap_pct_pts: 2.1,
+      bqml_predicted_gap: 1.8,
+      intervention_tier: 'tablet_kit',
+      intervention_label: 'Cellular-Enabled Tablet Lending Kits',
+      is_double_jeopardy: false,
+      primary_barrier: 'No Home Computing Device',
+      bqml_top_attributions: [{ feature: 'no_device_share', attribution: 0.65 }],
+    },
+  ],
+  tractsGeoJson: {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        id: '28083950100',
+        geometry: { type: 'Polygon', coordinates: [[[-90.2, 33.5], [-90.1, 33.5], [-90.1, 33.6], [-90.2, 33.5]]] },
+        properties: { census_tract_geoid: '28083950100' },
+      },
+    ],
+  },
+  facilities: [],
+  closures: [],
+};
+
+describe('Mobile-ready Cloud Run API', () => {
+  let server;
+  let baseUrl;
+  let fetchCalls = [];
+
+  before(async () => {
+    server = createAppServer({
+      listDatasetsFn: async () => [{ datasetId: 'a4i_telehealth_ms' }, { datasetId: 'a4i_telehealth_ca' }],
+      fetchStateOverviewFn: async (code, opts) => {
+        fetchCalls.push({ code, opts });
+        return {
+          ...SAMPLE_STATE_DATA,
+          meta: { ...SAMPLE_STATE_DATA.meta, code },
+          tractsGeoJson: opts.includeGeometry ? SAMPLE_STATE_DATA.tractsGeoJson : null,
+        };
+      },
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('serves /api/v1/health with CORS headers', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/health`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    const json = await res.json();
+    assert.equal(json.status, 'ok');
+    assert.equal(json.apiVersion, '1.0');
+  });
+
+  it('handles OPTIONS CORS preflight', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/states`, { method: 'OPTIONS' });
+    assert.equal(res.status, 204);
+    assert.match(res.headers.get('access-control-allow-methods') || '', /POST/);
+  });
+
+  it('returns tierCatalog, featureLabels, and omits browser Maps key for native mobile', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/states?platform=ios`);
+    assert.equal(res.status, 200);
+    const etag = res.headers.get('etag');
+    assert.ok(etag, 'ETag header should be present');
+    const body = await res.json();
+    assert.equal(body.googleMapsApiKey, '');
+    assert.equal(body.tierCatalog.mobile_van.unitCostUsd, TIER_CATALOG.mobile_van.unitCostUsd);
+    assert.ok(body.states.some((s) => s.code === 'CA' && s.fips === '06'));
+
+    // Verify 304 Not Modified on ETag match
+    const res304 = await fetch(`${baseUrl}/api/v1/states?platform=ios`, {
+      headers: { 'If-None-Match': etag },
+    });
+    assert.equal(res304.status, 304);
+  });
+
+  it('supports lightweight /summary without GeoJSON and ?simplify=1', async () => {
+    fetchCalls = [];
+    const summaryRes = await fetch(`${baseUrl}/api/v1/states/MS/summary`);
+    assert.equal(summaryRes.status, 200);
+    const summary = await summaryRes.json();
+    assert.equal(summary.tractsGeoJson, null);
+    assert.equal(summary.tracts.length, 2);
+    assert.equal(fetchCalls[0].opts.includeGeometry, false);
+
+    const simpRes = await fetch(`${baseUrl}/api/v1/states/MS/data?simplify=1`);
+    assert.equal(simpRes.status, 200);
+    assert.equal(fetchCalls[1].opts.simplifyMeters, 150);
+  });
+
+  it('supports single-tract lookup preserving leading-zero string GEOIDs', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/states/MS/tracts/28083950100`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.tract.census_tract_geoid, '28083950100');
+    assert.equal(json.tract.intervention_tier, 'mobile_van');
+  });
+
+  it('computes budget allocation and grant memo via POST /api/v1/states/:code/allocate', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/states/MS/allocate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ budgetUsd: 200000, ruralOnly: false }),
+    });
+    assert.equal(res.status, 200);
+    const plan = await res.json();
+    assert.equal(plan.fundedTractCount, 1); // mobile_van ($165k) fits; tablet_kit ($65k) exceeds $200k
+    assert.equal(plan.spentUsd, 165000);
+    assert.equal(plan.remainingUsd, 35000);
+    assert.match(plan.memoMarkdown, /28083950100/);
+
+    const ruralPlan = computeBudgetAllocation(SAMPLE_STATE_DATA, { budgetUsd: 500000, ruralOnly: true });
+    assert.equal(ruralPlan.fundedTractCount, 1);
+    assert.equal(ruralPlan.fundedRuralPct, 100);
+  });
+
+  it('serves OpenAPI spec at /api/openapi.yaml', async () => {
+    const res = await fetch(`${baseUrl}/api/openapi.yaml`);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /openapi: 3\.1\.0/);
+  });
+});

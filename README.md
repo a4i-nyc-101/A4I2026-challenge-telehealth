@@ -366,16 +366,103 @@ Never pass `audit_black_share`, `audit_hispanic_share`, `audit_asian_share`, `au
 
 ---
 
+## Current Implementation & Architecture
+
+The repository implements the Section 13 BigQuery ML pipeline from [`notebooks/c_telehealth_01_load_explore.ipynb`](notebooks/c_telehealth_01_load_explore.ipynb), paired with a live Cloud Run REST API & Web Explorer (`web/`), native mobile clients (`ios/`, `android/`), and Python BigQuery ML agent tools (`agent/`):
+
+```mermaid
+flowchart LR
+  subgraph Ingest["1. Data Ingestion"]
+    PQ["data/*.parquet<br/>(5 tables · 6 states)"]
+    LD_ALL["scripts/load_all_states.sh<br/>(6 state datasets)"]
+    LD_ONE["scripts/load.sh · Notebook 01<br/>(single-state a4i_telehealth)"]
+    PQ --> LD_ALL
+    PQ --> LD_ONE
+  end
+
+  subgraph BQ["2. BigQuery & BigQuery ML (US)"]
+    TBL["5 Core Tables<br/>a4i_telehealth_&lt;state&gt; / a4i_telehealth"]
+    VIEW["v_tract_training_features<br/>(9 Section 13 features · ST_DISTANCE)"]
+    MODEL["checkup_gap_model<br/>LINEAR_REG (L2=0.1)<br/>ML.EVALUATE · ML.EXPLAIN_PREDICT<br/>ML.GLOBAL_EXPLAIN · ML.FEATURE_INFO"]
+    TBL --> VIEW --> MODEL
+  end
+
+  subgraph Serve["3. Serving & Agent Tools"]
+    API["web/ (Cloud Run, Node 22)<br/>BQ REST · /api/v1/* · openapi.yaml<br/>3-Track Decisions · Allocation · Equity Audit"]
+    AGENT["agent/ (Python BQML Tools)<br/>bq_tools.py · rules.py<br/>ADK root_agent + MCP (WIP)"]
+  end
+
+  subgraph Clients["4. Clients"]
+    WEBUI["Web Explorer (web/public/)<br/>MapLibre / Maps JS"]
+    IOS["iOS App (ios/)<br/>SwiftUI + MapKit"]
+    AND["Android App (android/)<br/>Kotlin + Jetpack Compose"]
+  end
+
+  LD_ALL --> TBL
+  LD_ONE --> TBL
+  LD_ALL -. "--with-bqml<br/>(sql/bqml_pipeline.sql)" .-> VIEW
+  LD_ALL -. "--with-bqml" .-> MODEL
+  TBL --> API
+  VIEW --> API
+  MODEL --> API
+  TBL --> AGENT
+  VIEW --> AGENT
+  MODEL --> AGENT
+  API --> WEBUI
+  API --> IOS
+  API --> AND
+```
+
+### Model Training Code (BigQuery ML — Section 13 Compliant)
+
+All model training lives in BigQuery ML SQL (no local Python training loop) and uses a **deterministic stratified 80/20 `CUSTOM` split** (`is_eval` partitioned by `rural_urban_context` via `FARM_FINGERPRINT(census_tract_geoid)`) so `ML.EVALUATE` reports true held-out validation metrics even on 43–101 tract state datasets where `AUTO_SPLIT` skips splitting:
+
+- **[`sql/bqml_pipeline.sql`](sql/bqml_pipeline.sql)** — Canonical parameterized Section 13 template defining `v_tract_training_features` (exact 9 leakage-free, collinearity-free, race-free features + `is_eval`) and the production model `checkup_gap_model` (`LINEAR_REG`, `l2_reg = 0.1`, `enable_global_explain = TRUE`). Executed across all 6 states via:
+  ```bash
+  bash scripts/load_all_states.sh --with-bqml
+  ```
+- **[`sql/01_training_view.sql`](sql/01_training_view.sql)** & **[`sql/02_train_and_evaluate.sql`](sql/02_train_and_evaluate.sql)** — Standalone step-by-step equivalents aligned 1:1 with `bqml_pipeline.sql`, plus split-balance check, `ML.FEATURE_INFO` hygiene verification, `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, `ML.EXPLAIN_PREDICT`, and side-by-side Top-15 vs. Statewide Baseline Equity Audit SQL.
+- **[`sql/03_candidate_models.sql`](sql/03_candidate_models.sql)** — Benchmarks three candidate model families on the **exact same 80/20 stratified holdout**:
+  1. `checkup_gap_model` — Ridge `LINEAR_REG` (`l2_reg = 0.1`, **production**)
+  2. `checkup_gap_model_elastic` — Elastic Net `LINEAR_REG` (`l1_reg = 0.1`, `l2_reg = 0.1`)
+  3. `checkup_gap_model_boosted_tree` — Shallow regularized `BOOSTED_TREE_REGRESSOR` (`max_tree_depth = 2`, `subsample = 0.8`, `l2_reg = 1.0`, `min_tree_child_weight = 3`, `max_iterations = 20`, `early_stop = FALSE`)
+
+  Run for one state (`MS` default) or across all 6 states:
+  ```bash
+  bash scripts/train_candidates.sh MS               # benchmark one state & print RMSE leaderboard
+  bash scripts/load_all_states.sh --with-candidates # load + benchmark all 6 states
+  ```
+  Both `web/src/queries.mjs` (`bqml.candidateModels`) and `agent/bq_tools.py` (`get_model_evaluation().candidate_models`) auto-detect trained candidate models and surface their side-by-side held-out metrics.
+
+**Verified Section 13 hygiene rules:**
+1. Excludes `routine_checkup_within_1yr_pct` and `state_mean_checkup_pct` (prevents algebraic `R^2 = 1.0` target leakage).
+2. Excludes `satellite_only_bsl_count` (exact collinear duplicate of `unserved_bsl_under_25_3_count`).
+3. Excludes all `audit_*` demographic shares from training, verified programmatically via `ML.FEATURE_INFO` in both `web/src/queries.mjs` and `agent/bq_tools.py`, and joined strictly post-output for the Equity Audit.
+
+---
+
 ## What's in this repository
 
 ```text
-README.md                                         This challenge brief and team runbook.
-notebooks/c_telehealth_01_load_explore.ipynb      Step 1: Load, explore, and validate all 5 tables.
-notebooks/c_telehealth_90_publish_snapshot.ipynb  Maintainers only (publishes snapshots to Cloud Storage).
-scripts/load.sh                                   Headless CLI fallback that loads and verifies your state.
-scripts/README.md                                 Usage and verification notes for scripts/load.sh.
+README.md                                         Challenge brief, architecture overview, and runbook.
+Dockerfile                                        Container image targeting `adk api_server` for the agent.
 data/*.parquet                                    Pre-staged 6-state GeoParquet starter tables (see data/README.md).
-agent/                                            Empty on purpose. Your ADK agent goes here.
+notebooks/c_telehealth_01_load_explore.ipynb      Step 1: Load, explore, validate all 5 tables + Section 13 BQML spec.
+notebooks/c_telehealth_90_publish_snapshot.ipynb  Maintainers only (publishes snapshots to Cloud Storage).
+scripts/load.sh                                   Single-state BigQuery loader into `a4i_telehealth`.
+scripts/load_all_states.sh                        Multi-state loader (`a4i_telehealth_<state>`) + `--with-bqml` / `--with-candidates`.
+scripts/train_candidates.sh                       Single-state runner for the 3-model Section 13 candidate benchmark & leaderboard.
+scripts/README.md                                 Usage and verification notes for loader and training scripts.
+sql/bqml_pipeline.sql                             Canonical Section 13 parameterized BQML view (`is_eval` split) & production model DDL.
+sql/01_training_view.sql                          Standalone Section 13 `v_tract_training_features` view DDL with 80/20 stratified split.
+sql/02_train_and_evaluate.sql                     Standalone Section 13 training, split check, hygiene check, eval, explain & audit SQL.
+sql/03_candidate_models.sql                       3-candidate benchmark (Ridge, Elastic Net, shallow Boosted Tree) + `ML.EVALUATE` leaderboard.
+agent/bq_tools.py                                 BigQuery ML tools (`build_intervention_plan`, `get_model_evaluation`, `inspect_state_data`).
+agent/rules.py                                    Attribution-driven intervention matching + Double-Jeopardy guardrails.
+agent/README.md                                   Agent implementation guide and remaining ADK/MCP checklist.
+web/                                              Cloud Run Node.js 22 API (`openapi.yaml`, `/api/v1/*`) & Web Explorer (see web/README.md).
+ios/                                              Native iOS 17+ SwiftUI + MapKit app consuming the shared Cloud Run API (see ios/README.md).
+android/                                          Native Android (API 26+) Kotlin + Jetpack Compose app consuming the shared Cloud Run API (see android/README.md).
 ```
 
 ---

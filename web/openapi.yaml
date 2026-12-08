@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: Telehealth & Digital Connectivity Access Equity API
+  version: 1.0.0
+  description: >
+    Shared Cloud Run REST API serving the Web Explorer, iOS (SwiftUI), and Android (Jetpack Compose)
+    clients. Backed live by BigQuery (`a4i_telehealth_<state>`) and Section 13 BigQuery ML
+    (`checkup_gap_model`: ML.EVALUATE, ML.GLOBAL_EXPLAIN, ML.EXPLAIN_PREDICT, ML.FEATURE_INFO).
+servers:
+  - url: https://a4i-telehealth-viz-vxllwpvksq-uc.a.run.app
+    description: Production Cloud Run deployment
+  - url: http://localhost:8080
+    description: Local development server
+paths:
+  /api/v1/health:
+    get:
+      summary: Service health check
+      responses:
+        "200":
+          description: Service is healthy
+  /api/v1/states:
+    get:
+      summary: List discovered states and shared tier/feature metadata
+      parameters:
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [web, ios, android]
+          description: Native mobile clients omit the browser-only Google Maps JS API key.
+      responses:
+        "200":
+          description: Configuration, tier catalog, feature labels, and available states
+        "304":
+          description: Not Modified (ETag match)
+  /api/v1/states/{code}/data:
+    get:
+      summary: Full state analytics, BQML attributions, equity audit, facilities, closures, and optional GeoJSON
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z]{2}$"
+        - name: includeGeometry
+          in: query
+          schema:
+            type: string
+            enum: ["0", "1"]
+            default: "1"
+          description: Set to "0" on mobile dashboard/list screens to omit GeoJSON polygons.
+        - name: simplify
+          in: query
+          schema:
+            type: string
+            enum: ["0", "1"]
+            default: "0"
+          description: Set to "1" to apply BigQuery ST_SIMPLIFY(150m) for faster mobile choropleth rendering.
+      responses:
+        "200":
+          description: State overview payload
+        "304":
+          description: Not Modified (ETag match)
+  /api/v1/states/{code}/summary:
+    get:
+      summary: Lightweight state overview without GeoJSON polygons (alias for data?includeGeometry=0)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lightweight state summary payload
+  /api/v1/states/{code}/tracts/{geoid}:
+    get:
+      summary: Single census tract detail (keep 11-character GEOID as String to preserve leading zeros)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: geoid
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{11}$"
+      responses:
+        "200":
+          description: Single tract detail
+        "404":
+          description: Tract not found
+  /api/v1/states/{code}/allocate:
+    post:
+      summary: Compute a budget-constrained priority tract allocation plan and board-ready grant memo
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                budgetUsd:
+                  type: number
+                  default: 1800000
+                ruralOnly:
+                  type: boolean
+                  default: false
+                counties:
+                  type: array
+                  items:
+                    type: string
+                tierCaps:
+                  type: object
+                  additionalProperties:
+                    type: integer
+      responses:
+        "200":
+          description: Funded priority tracts, tier cost breakdown, and board-ready markdown memo

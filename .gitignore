@@ -29,3 +29,33 @@ node_modules/
 *.parquet
 !data/*.parquet
 *.csv.gz
+
+# iOS / Xcode
+ios/**/xcuserdata/
+ios/**/DerivedData/
+ios/build/
+*.xcuserstate
+*.xcresult
+*.moved-aside
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.mobileprovision
+GoogleService-Info.plist
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/.cxx/
+android/local.properties
+android/captures/
+android/**/build/
+android/.externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+google-services.json
