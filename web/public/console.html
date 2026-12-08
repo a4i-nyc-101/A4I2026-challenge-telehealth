@@ -1,0 +1,4001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A4I Telehealth Equity & Broadband Planning Assistant</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Leaflet CSS & JS for Interactive Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    #map { height: 420px; border-radius: 0.75rem; z-index: 10; }
+    .leaflet-popup-content-wrapper { border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-slate-800/90 border-b border-slate-700 backdrop-blur sticky top-0 z-50 px-6 py-3.5 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="w-9 h-9 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-lg text-white shadow-lg shadow-blue-500/20">
+        AI
+      </div>
+      <div>
+        <h1 class="text-base font-semibold leading-tight flex items-center gap-2">
+          Telehealth & Connectivity Equity Assistant
+          <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">Mississippi Pilot</span>
+        </h1>
+        <p class="text-xs text-slate-400">Internal Decision Console • State Rural Health & Broadband Office</p>
+      </div>
+    </div>
+    
+    <div class="flex items-center space-x-4 text-xs">
+      <a href="/" class="bg-slate-700/80 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-600 transition flex items-center gap-1.5">
+        <span>🗺️ GIS Dashboard</span>
+      </a>
+      <div class="flex items-center space-x-2 bg-slate-700/50 px-3 py-1.5 rounded-lg border border-slate-600">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="text-slate-300">BigQuery ML Active</span>
+      </div>
+      <div class="flex items-center space-x-2 bg-slate-700/50 px-3 py-1.5 rounded-lg border border-slate-600">
+        <span class="text-slate-400">Agent Mode:</span>
+        <span id="agentModeBadge" class="font-semibold text-emerald-400">Connected to /api/chat</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Grid -->
+  <main class="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-[1800px] w-full mx-auto">
+    
+    <!-- LEFT COLUMN: Filters, KPI Summary & Interactive Map (7 cols) -->
+    <div class="lg:col-span-7 flex flex-col gap-6">
+      
+      <!-- KPI Cards Ribbon -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
+          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Tracts Analyzed</div>
+          <div class="text-2xl font-bold mt-1 text-white" id="statTracts">65</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">47 Rural + 18 Urban</div>
+        </div>
+        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
+          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Avg Checkup Gap</div>
+          <div class="text-2xl font-bold mt-1 text-rose-400" id="statGap">+2.4 pts</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Below State Target</div>
+        </div>
+        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
+          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Unserved BSLs</div>
+          <div class="text-2xl font-bold mt-1 text-amber-400" id="statBsl">21.3%</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">&lt; 25/3 Mbps Speed</div>
+        </div>
+        <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700/70">
+          <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">10-Yr Closures</div>
+          <div class="text-2xl font-bold mt-1 text-purple-400" id="statClosures">18</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Clinics & Hospitals</div>
+        </div>
+      </div>
+
+      <!-- Map & Controls Card -->
+      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col gap-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="map-pin" class="w-4 h-4 text-blue-400"></i>
+            <h2 class="text-sm font-semibold">Tract Risk & Facility Map</h2>
+          </div>
+          
+          <!-- Filters -->
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <!-- County filter -->
+            <select id="countyFilter" class="bg-slate-700 border border-slate-600 rounded-md px-2.5 py-1 text-slate-200 outline-none focus:border-blue-500">
+              <option value="ALL">All Counties (6)</option>
+            </select>
+            
+            <!-- Risk/Layer toggle -->
+            <select id="layerSelect" class="bg-slate-700 border border-slate-600 rounded-md px-2.5 py-1 text-slate-200 outline-none focus:border-blue-500">
+              <option value="checkup_gap">Color: Predicted Checkup Gap</option>
+              <option value="unserved_bsl">Color: Unserved Broadband (&lt;25/3)</option>
+              <option value="no_device">Color: No Computing Device %</option>
+              <option value="no_vehicle">Color: No Vehicle %</option>
+            </select>
+
+            <!-- Checkbox toggles -->
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-700/60 px-2.5 py-1 rounded border border-slate-600">
+              <input type="checkbox" id="toggleClosures" checked class="accent-purple-500 rounded" />
+              <span>Closures (18)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-700/60 px-2.5 py-1 rounded border border-slate-600">
+              <input type="checkbox" id="toggleFacilities" checked class="accent-emerald-500 rounded" />
+              <span>Active Clinics</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- The Map Container -->
+        <div id="map"></div>
+
+        <!-- Map Legend -->
+        <div class="flex items-center justify-between text-xs text-slate-400 border-t border-slate-700/60 pt-2 px-1">
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span> High Gap (&gt; 3.0 pts)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span> Moderate Gap</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Near Baseline</span>
+          </div>
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-purple-500 inline-block"></span> Closed Facility (10yr)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-blue-500 inline-block"></span> Active Clinic / FQHC</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Priority Census Tract Allocation Table -->
+      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col gap-3 shadow-sm flex-1">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="layers" class="w-4 h-4 text-blue-400"></i>
+            <h2 class="text-sm font-semibold">Ranked Priority Tracts & Interventions (ML.EXPLAIN_PREDICT Backed)</h2>
+          </div>
+          <span class="text-xs text-slate-400" id="tableCountLabel">Showing 65 tracts</span>
+        </div>
+
+        <div class="overflow-x-auto max-h-[340px] overflow-y-auto border border-slate-700 rounded-lg">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="bg-slate-900/80 text-slate-400 sticky top-0 uppercase tracking-wider text-[10px] border-b border-slate-700">
+              <tr>
+                <th class="p-2.5">Tract GEOID</th>
+                <th class="p-2.5">County</th>
+                <th class="p-2.5">Pred. Shortfall</th>
+                <th class="p-2.5">Top ML Driver</th>
+                <th class="p-2.5">Matched Intervention</th>
+                <th class="p-2.5 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="tractTableBody" class="divide-y divide-slate-700/50">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: Internal Analyst Chat & Policy Brief Generator (5 cols) -->
+    <div class="lg:col-span-5 flex flex-col gap-6">
+      
+      <!-- Interactive Chat Card -->
+      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col h-[650px] shadow-sm">
+        
+        <!-- Chat Header -->
+        <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center text-white">
+              <i data-lucide="bot" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-semibold leading-tight">Telehealth Policy Agent</h3>
+              <p class="text-[11px] text-slate-400">Grounded in BigQuery ML + NPPES + PLACES</p>
+            </div>
+          </div>
+
+          <button id="clearChatBtn" class="text-xs text-slate-400 hover:text-slate-200 px-2 py-1 rounded bg-slate-700/50">
+            Reset
+          </button>
+        </div>
+
+        <!-- Pre-baked Quick Prompt Buttons -->
+        <div class="flex flex-wrap gap-1.5 mb-3">
+          <button class="quick-btn text-[11px] bg-slate-700/60 hover:bg-slate-700 text-blue-300 px-2.5 py-1 rounded-full border border-slate-600 transition"
+            data-prompt="Which tracts have the highest checkup gaps and require mobile vans instead of video telehealth?">
+            🚑 Double-Jeopardy Tracts
+          </button>
+          <button class="quick-btn text-[11px] bg-slate-700/60 hover:bg-slate-700 text-purple-300 px-2.5 py-1 rounded-full border border-slate-600 transition"
+            data-prompt="Compare Tract 28083950100 vs 28049000200. Why do they get different interventions?">
+            🔍 Compare 2 Tract Drivers
+          </button>
+          <button class="quick-btn text-[11px] bg-slate-700/60 hover:bg-slate-700 text-amber-300 px-2.5 py-1 rounded-full border border-slate-600 transition"
+            data-prompt="Run post-output Equity Audit on audit_* race shares for the top prioritized tracts.">
+            ⚖️ Run Equity Audit
+          </button>
+          <button class="quick-btn text-[11px] bg-slate-700/60 hover:bg-slate-700 text-emerald-300 px-2.5 py-1 rounded-full border border-slate-600 transition"
+            data-prompt="Draft a 2-page grant allocation memo for Thursday's board packet.">
+            📝 Board Memo Justification
+          </button>
+        </div>
+
+        <!-- Chat Message Log -->
+        <div id="chatMessages" class="flex-1 overflow-y-auto space-y-3.5 pr-2 text-xs">
+          <!-- Initial Welcome Message -->
+          <div class="flex gap-2.5 items-start">
+            <div class="w-6 h-6 rounded-full bg-indigo-600 flex-shrink-0 flex items-center justify-center text-[10px] text-white">AI</div>
+            <div class="bg-slate-700/80 p-3 rounded-lg rounded-tl-none border border-slate-600/80 text-slate-200 leading-relaxed max-w-[90%]">
+              Hello! I am your <strong>Rural Telehealth & Digital Equity Planning Assistant</strong>. I am grounded in empirical CDC PLACES checkup shortfall baselines, FCC broadband coverage tiers, and CMS NPPES facility registries.
+              <br/><br/>
+              Ask me to evaluate specific tracts, explain feature attributions, detect offline deserts near closed hospitals, or generate grant board allocation memos.
+            </div>
+          </div>
+        </div>
+
+        <!-- Chat Input Bar -->
+        <form id="chatForm" class="mt-3 pt-3 border-t border-slate-700 flex gap-2">
+          <input 
+            type="text" 
+            id="chatInput" 
+            placeholder="Ask about tract barriers, broadband, or policy recommendations..."
+            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+          />
+          <button 
+            type="submit" 
+            class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+            <span>Send</span>
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          </button>
+        </form>
+
+      </div>
+
+      <!-- Live Agent Connection Settings Card -->
+      <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 text-xs">
+        <div class="flex items-center justify-between mb-2">
+          <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="plug" class="w-3.5 h-3.5 text-blue-400"></i>
+            Agent Lane Integration Endpoint
+          </span>
+          <span class="text-[10px] text-slate-400">Swap Mock &harr; Live</span>
+        </div>
+        <div class="flex gap-2">
+          <input 
+            type="text" 
+            id="liveAgentUrl" 
+            placeholder="http://localhost:8000/chat or Cloud Run Agent URL" 
+            class="flex-1 bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-[11px] text-slate-200"
+          />
+          <button 
+            id="connectAgentBtn" 
+            class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1 rounded text-[11px] font-medium border border-slate-600">
+            Connect
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-400 mt-1.5">When the agent lane finishes deploying to Cloud Run, paste their endpoint here to route chat directly to the live Gemini agent.</p>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Application Logic & Data Binding -->
+  <script>
+    let appData = null;
+    let map = null;
+    let tractMarkers = [];
+    let facilityMarkers = [];
+    let closureMarkers = [];
+    let isLiveAgent = false;
+    let agentEndpoint = "";
+
+    const EMBEDDED_DATA = {
+  "state": "MS",
+  "state_name": "Mississippi",
+  "tracts": [
+    {
+      "geoid": "28049001500",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 5.51,
+      "checkup_pct": 78.1,
+      "predicted_gap": 1.93,
+      "unserved_bsl_pct": 4.7,
+      "no_internet_pct": 0.8,
+      "cellular_only_pct": 5.8,
+      "no_device_pct": 0.8,
+      "no_vehicle_pct": 2.3,
+      "poverty_pct": 12.7,
+      "uninsured_pct": 6.2,
+      "diabetes_pct": 6.9,
+      "audit_black_pct": 12.0,
+      "audit_white_pct": 81.9,
+      "lat": 32.3194953874033,
+      "lng": -90.1687581936208,
+      "top_attributions": [
+        {
+          "attribution": "0.784",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.392",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28133950100",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": 4.31,
+      "checkup_pct": 79.3,
+      "predicted_gap": -0.84,
+      "unserved_bsl_pct": 27.6,
+      "no_internet_pct": 17.1,
+      "cellular_only_pct": 51.9,
+      "no_device_pct": 11.5,
+      "no_vehicle_pct": 15.5,
+      "poverty_pct": 39.7,
+      "uninsured_pct": 21.2,
+      "diabetes_pct": 21.2,
+      "audit_black_pct": 73.5,
+      "audit_white_pct": 24.0,
+      "lat": 33.874562052052,
+      "lng": -90.5529232512739,
+      "top_attributions": [
+        {
+          "attribution": "-0.36",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.307",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28049001600",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 4.01,
+      "checkup_pct": 79.6,
+      "predicted_gap": 1.02,
+      "unserved_bsl_pct": 14.6,
+      "no_internet_pct": 17.9,
+      "cellular_only_pct": 19.3,
+      "no_device_pct": 17.5,
+      "no_vehicle_pct": 24.0,
+      "poverty_pct": 23.8,
+      "uninsured_pct": 13.9,
+      "diabetes_pct": 15.7,
+      "audit_black_pct": 68.8,
+      "audit_white_pct": 26.6,
+      "lat": 32.3150258410716,
+      "lng": -90.1796178521962,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.312",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.166",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28049001300",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 3.91,
+      "checkup_pct": 79.7,
+      "predicted_gap": 1.64,
+      "unserved_bsl_pct": 6.2,
+      "no_internet_pct": 5.8,
+      "cellular_only_pct": 15.5,
+      "no_device_pct": 1.0,
+      "no_vehicle_pct": 6.2,
+      "poverty_pct": 19.1,
+      "uninsured_pct": 8.0,
+      "diabetes_pct": 10.8,
+      "audit_black_pct": 28.0,
+      "audit_white_pct": 65.8,
+      "lat": 32.3381576286615,
+      "lng": -90.17208689189,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.512",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.308",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28151001500",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 3.61,
+      "checkup_pct": 80.0,
+      "predicted_gap": 0.3,
+      "unserved_bsl_pct": 26.0,
+      "no_internet_pct": 17.4,
+      "cellular_only_pct": 39.2,
+      "no_device_pct": 5.8,
+      "no_vehicle_pct": 7.3,
+      "poverty_pct": 22.4,
+      "uninsured_pct": 12.7,
+      "diabetes_pct": 15.7,
+      "audit_black_pct": 13.1,
+      "audit_white_pct": 79.8,
+      "lat": 33.1839521848527,
+      "lng": -91.0189888735651,
+      "top_attributions": [
+        {
+          "attribution": "0.372",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.091",
+          "feature": "nearest_safety_net_km"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28027950200",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": 2.41,
+      "checkup_pct": 81.2,
+      "predicted_gap": 0.7,
+      "unserved_bsl_pct": 31.6,
+      "no_internet_pct": 22.3,
+      "cellular_only_pct": 38.3,
+      "no_device_pct": 13.2,
+      "no_vehicle_pct": 1.6,
+      "poverty_pct": 11.0,
+      "uninsured_pct": 8.7,
+      "diabetes_pct": 12.5,
+      "audit_black_pct": 33.4,
+      "audit_white_pct": 63.1,
+      "lat": 34.1930839312656,
+      "lng": -90.7257672716687,
+      "top_attributions": [
+        {
+          "attribution": "0.855",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.275",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049000200",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 2.31,
+      "checkup_pct": 81.3,
+      "predicted_gap": 2.3,
+      "unserved_bsl_pct": 9.3,
+      "no_internet_pct": 4.5,
+      "cellular_only_pct": 2.1,
+      "no_device_pct": 2.4,
+      "no_vehicle_pct": 2.7,
+      "poverty_pct": 1.5,
+      "uninsured_pct": 5.7,
+      "diabetes_pct": 9.0,
+      "audit_black_pct": 34.7,
+      "audit_white_pct": 61.4,
+      "lat": 32.3605669061671,
+      "lng": -90.1294204881697,
+      "top_attributions": [
+        {
+          "attribution": "1.256",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.415",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28049002700",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 2.31,
+      "checkup_pct": 81.3,
+      "predicted_gap": 0.95,
+      "unserved_bsl_pct": 6.8,
+      "no_internet_pct": 1.1,
+      "cellular_only_pct": 14.5,
+      "no_device_pct": 0.5,
+      "no_vehicle_pct": 10.3,
+      "poverty_pct": 36.3,
+      "uninsured_pct": 9.0,
+      "diabetes_pct": 12.5,
+      "audit_black_pct": 83.1,
+      "audit_white_pct": 15.3,
+      "lat": 32.2960736192927,
+      "lng": -90.1766364266719,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.296",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "0.261",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28049003500",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 1.81,
+      "checkup_pct": 81.8,
+      "predicted_gap": 0.36,
+      "unserved_bsl_pct": 10.8,
+      "no_internet_pct": 4.8,
+      "cellular_only_pct": 15.6,
+      "no_device_pct": 2.8,
+      "no_vehicle_pct": 19.1,
+      "poverty_pct": 46.3,
+      "uninsured_pct": 13.9,
+      "diabetes_pct": 15.9,
+      "audit_black_pct": 96.0,
+      "audit_white_pct": 2.9,
+      "lat": 32.2627117984087,
+      "lng": -90.2229067377478,
+      "top_attributions": [
+        {
+          "attribution": "-0.635",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.223",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28049000301",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 1.61,
+      "checkup_pct": 82.0,
+      "predicted_gap": 0.83,
+      "unserved_bsl_pct": 7.6,
+      "no_internet_pct": 3.3,
+      "cellular_only_pct": 12.3,
+      "no_device_pct": 0.0,
+      "no_vehicle_pct": 4.4,
+      "poverty_pct": 31.0,
+      "uninsured_pct": 13.9,
+      "diabetes_pct": 15.9,
+      "audit_black_pct": 94.6,
+      "audit_white_pct": 2.9,
+      "lat": 32.3666059956893,
+      "lng": -90.1633313501972,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.283",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "0.186",
+          "feature": "no_device_share"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28049000302",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 1.61,
+      "checkup_pct": 82.0,
+      "predicted_gap": 1.52,
+      "unserved_bsl_pct": 11.4,
+      "no_internet_pct": 6.8,
+      "cellular_only_pct": 17.9,
+      "no_device_pct": 3.9,
+      "no_vehicle_pct": 5.9,
+      "poverty_pct": 12.4,
+      "uninsured_pct": 14.2,
+      "diabetes_pct": 16.4,
+      "audit_black_pct": 93.0,
+      "audit_white_pct": 2.0,
+      "lat": 32.3701843574063,
+      "lng": -90.1547700561093,
+      "top_attributions": [
+        {
+          "attribution": "0.797",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.212",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28151000702",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 1.51,
+      "checkup_pct": 82.1,
+      "predicted_gap": 0.5,
+      "unserved_bsl_pct": 27.1,
+      "no_internet_pct": 14.4,
+      "cellular_only_pct": 36.0,
+      "no_device_pct": 9.1,
+      "no_vehicle_pct": 6.8,
+      "poverty_pct": 16.9,
+      "uninsured_pct": 10.6,
+      "diabetes_pct": 13.8,
+      "audit_black_pct": 44.8,
+      "audit_white_pct": 52.3,
+      "lat": 33.3641551352964,
+      "lng": -91.0943810280313,
+      "top_attributions": [
+        {
+          "attribution": "0.607",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.187",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049003300",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 1.21,
+      "checkup_pct": 82.4,
+      "predicted_gap": 0.62,
+      "unserved_bsl_pct": 8.7,
+      "no_internet_pct": 6.9,
+      "cellular_only_pct": 27.3,
+      "no_device_pct": 6.2,
+      "no_vehicle_pct": 7.1,
+      "poverty_pct": 32.1,
+      "uninsured_pct": 18.2,
+      "diabetes_pct": 22.1,
+      "audit_black_pct": 95.8,
+      "audit_white_pct": 3.3,
+      "lat": 32.2811634981525,
+      "lng": -90.2391734575678,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.263",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.167",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28151000600",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 1.01,
+      "checkup_pct": 82.6,
+      "predicted_gap": -1.12,
+      "unserved_bsl_pct": 39.5,
+      "no_internet_pct": 45.0,
+      "cellular_only_pct": 40.0,
+      "no_device_pct": 28.1,
+      "no_vehicle_pct": 34.7,
+      "poverty_pct": 39.3,
+      "uninsured_pct": 21.6,
+      "diabetes_pct": 27.9,
+      "audit_black_pct": 93.6,
+      "audit_white_pct": 4.0,
+      "lat": 33.4016154610805,
+      "lng": -91.0654246830547,
+      "top_attributions": [
+        {
+          "attribution": "-0.343",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.326",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "0.323",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28049011001",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 0.91,
+      "checkup_pct": 82.7,
+      "predicted_gap": 1.38,
+      "unserved_bsl_pct": 6.0,
+      "no_internet_pct": 2.2,
+      "cellular_only_pct": 36.0,
+      "no_device_pct": 1.2,
+      "no_vehicle_pct": 17.8,
+      "poverty_pct": 26.7,
+      "uninsured_pct": 14.6,
+      "diabetes_pct": 17.6,
+      "audit_black_pct": 90.0,
+      "audit_white_pct": 7.0,
+      "lat": 32.2821606324117,
+      "lng": -90.267478766096,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.311",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "0.192",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28133950500",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": 0.91,
+      "checkup_pct": 82.7,
+      "predicted_gap": -0.32,
+      "unserved_bsl_pct": 27.9,
+      "no_internet_pct": 19.1,
+      "cellular_only_pct": 46.0,
+      "no_device_pct": 9.3,
+      "no_vehicle_pct": 10.6,
+      "poverty_pct": 34.5,
+      "uninsured_pct": 15.6,
+      "diabetes_pct": 19.8,
+      "audit_black_pct": 75.4,
+      "audit_white_pct": 15.1,
+      "lat": 33.3855070464038,
+      "lng": -90.524860029567,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.14",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.124",
+          "feature": "nearest_safety_net_km"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28011950400",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": 0.81,
+      "checkup_pct": 82.8,
+      "predicted_gap": -0.5,
+      "unserved_bsl_pct": 24.5,
+      "no_internet_pct": 15.4,
+      "cellular_only_pct": 34.3,
+      "no_device_pct": 10.2,
+      "no_vehicle_pct": 12.3,
+      "poverty_pct": 35.5,
+      "uninsured_pct": 17.2,
+      "diabetes_pct": 22.4,
+      "audit_black_pct": 70.3,
+      "audit_white_pct": 26.9,
+      "lat": 33.6448411130338,
+      "lng": -90.9744765996376,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.179",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.121",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28133950300",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": 0.61,
+      "checkup_pct": 83.0,
+      "predicted_gap": -0.69,
+      "unserved_bsl_pct": 34.7,
+      "no_internet_pct": 28.6,
+      "cellular_only_pct": 27.3,
+      "no_device_pct": 13.0,
+      "no_vehicle_pct": 7.8,
+      "poverty_pct": 35.8,
+      "uninsured_pct": 14.6,
+      "diabetes_pct": 18.3,
+      "audit_black_pct": 62.1,
+      "audit_white_pct": 35.9,
+      "lat": 33.5169325985504,
+      "lng": -90.5994404564218,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.216",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.194",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151001700",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 0.61,
+      "checkup_pct": 83.0,
+      "predicted_gap": 0.26,
+      "unserved_bsl_pct": 23.8,
+      "no_internet_pct": 10.3,
+      "cellular_only_pct": 46.7,
+      "no_device_pct": 17.8,
+      "no_vehicle_pct": 10.5,
+      "poverty_pct": 16.3,
+      "uninsured_pct": 13.9,
+      "diabetes_pct": 19.9,
+      "audit_black_pct": 70.8,
+      "audit_white_pct": 22.3,
+      "lat": 33.396164404529,
+      "lng": -90.8878951742363,
+      "top_attributions": [
+        {
+          "attribution": "0.633",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.116",
+          "feature": "no_device_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28083950300",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": 0.51,
+      "checkup_pct": 83.1,
+      "predicted_gap": -0.94,
+      "unserved_bsl_pct": 30.8,
+      "no_internet_pct": 19.7,
+      "cellular_only_pct": 33.6,
+      "no_device_pct": 16.2,
+      "no_vehicle_pct": 10.3,
+      "poverty_pct": 41.2,
+      "uninsured_pct": 16.5,
+      "diabetes_pct": 21.7,
+      "audit_black_pct": 84.6,
+      "audit_white_pct": 11.7,
+      "lat": 33.4193563452137,
+      "lng": -90.3716414948068,
+      "top_attributions": [
+        {
+          "attribution": "-0.421",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.144",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049002100",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 0.31,
+      "checkup_pct": 83.3,
+      "predicted_gap": 0.07,
+      "unserved_bsl_pct": 9.7,
+      "no_internet_pct": 13.8,
+      "cellular_only_pct": 22.2,
+      "no_device_pct": 14.7,
+      "no_vehicle_pct": 18.0,
+      "poverty_pct": 42.0,
+      "uninsured_pct": 19.7,
+      "diabetes_pct": 25.4,
+      "audit_black_pct": 97.8,
+      "audit_white_pct": 2.2,
+      "lat": 32.3152150709921,
+      "lng": -90.2240072714932,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.456",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.243",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28049010102",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 0.31,
+      "checkup_pct": 83.3,
+      "predicted_gap": 1.81,
+      "unserved_bsl_pct": 6.6,
+      "no_internet_pct": 0.9,
+      "cellular_only_pct": 5.1,
+      "no_device_pct": 2.8,
+      "no_vehicle_pct": 4.4,
+      "poverty_pct": 10.7,
+      "uninsured_pct": 10.2,
+      "diabetes_pct": 14.0,
+      "audit_black_pct": 75.2,
+      "audit_white_pct": 21.4,
+      "lat": 32.3913479365361,
+      "lng": -90.1325342624227,
+      "top_attributions": [
+        {
+          "attribution": "0.869",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.3",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28049011002",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 0.21,
+      "checkup_pct": 83.4,
+      "predicted_gap": 1.6,
+      "unserved_bsl_pct": 5.3,
+      "no_internet_pct": 3.2,
+      "cellular_only_pct": 12.9,
+      "no_device_pct": 5.5,
+      "no_vehicle_pct": 0.9,
+      "poverty_pct": 12.1,
+      "uninsured_pct": 14.0,
+      "diabetes_pct": 19.4,
+      "audit_black_pct": 94.2,
+      "audit_white_pct": 5.1,
+      "lat": 32.2609055667162,
+      "lng": -90.2650555843404,
+      "top_attributions": [
+        {
+          "attribution": "0.809",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.325",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "FQHC Telehealth Kiosk",
+      "tier": "Community Anchor"
+    },
+    {
+      "geoid": "28083950600",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": 0.21,
+      "checkup_pct": 83.4,
+      "predicted_gap": 0.83,
+      "unserved_bsl_pct": 21.2,
+      "no_internet_pct": 5.6,
+      "cellular_only_pct": 23.2,
+      "no_device_pct": 8.7,
+      "no_vehicle_pct": 2.9,
+      "poverty_pct": 8.3,
+      "uninsured_pct": 8.6,
+      "diabetes_pct": 13.8,
+      "audit_black_pct": 28.8,
+      "audit_white_pct": 65.5,
+      "lat": 33.5326103982246,
+      "lng": -90.197709347073,
+      "top_attributions": [
+        {
+          "attribution": "0.972",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.28",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151001400",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 0.21,
+      "checkup_pct": 83.4,
+      "predicted_gap": 0.15,
+      "unserved_bsl_pct": 21.0,
+      "no_internet_pct": 7.5,
+      "cellular_only_pct": 50.3,
+      "no_device_pct": 6.4,
+      "no_vehicle_pct": 17.6,
+      "poverty_pct": 29.7,
+      "uninsured_pct": 13.5,
+      "diabetes_pct": 19.0,
+      "audit_black_pct": 85.9,
+      "audit_white_pct": 13.6,
+      "lat": 33.3881856140187,
+      "lng": -90.9988616169188,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.104",
+          "feature": "cellular_only_share"
+        },
+        {
+          "attribution": "0.077",
+          "feature": "no_device_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28011950500",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": 0.11,
+      "checkup_pct": 83.5,
+      "predicted_gap": 0.32,
+      "unserved_bsl_pct": 28.2,
+      "no_internet_pct": 15.5,
+      "cellular_only_pct": 22.9,
+      "no_device_pct": 7.7,
+      "no_vehicle_pct": 6.9,
+      "poverty_pct": 17.4,
+      "uninsured_pct": 12.2,
+      "diabetes_pct": 17.9,
+      "audit_black_pct": 45.8,
+      "audit_white_pct": 44.6,
+      "lat": 33.7210609416019,
+      "lng": -90.7291409830514,
+      "top_attributions": [
+        {
+          "attribution": "0.584",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.112",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151000900",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": 0.11,
+      "checkup_pct": 83.5,
+      "predicted_gap": -0.7,
+      "unserved_bsl_pct": 22.5,
+      "no_internet_pct": 3.0,
+      "cellular_only_pct": 45.9,
+      "no_device_pct": 6.4,
+      "no_vehicle_pct": 3.4,
+      "poverty_pct": 41.1,
+      "uninsured_pct": 16.7,
+      "diabetes_pct": 24.7,
+      "audit_black_pct": 79.3,
+      "audit_white_pct": 19.7,
+      "lat": 33.3917569778468,
+      "lng": -91.0498313563591,
+      "top_attributions": [
+        {
+          "attribution": "-0.418",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.135",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28027950300",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": 0.01,
+      "checkup_pct": 83.6,
+      "predicted_gap": -0.04,
+      "unserved_bsl_pct": 27.7,
+      "no_internet_pct": 20.4,
+      "cellular_only_pct": 53.6,
+      "no_device_pct": 14.2,
+      "no_vehicle_pct": 10.9,
+      "poverty_pct": 26.0,
+      "uninsured_pct": 14.9,
+      "diabetes_pct": 21.5,
+      "audit_black_pct": 63.1,
+      "audit_white_pct": 31.0,
+      "lat": 34.1151053539853,
+      "lng": -90.5279159698669,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.221",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.122",
+          "feature": "cellular_only_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049010201",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": 0.01,
+      "checkup_pct": 83.6,
+      "predicted_gap": 0.84,
+      "unserved_bsl_pct": 9.9,
+      "no_internet_pct": 14.7,
+      "cellular_only_pct": 19.5,
+      "no_device_pct": 16.4,
+      "no_vehicle_pct": 17.6,
+      "poverty_pct": 28.1,
+      "uninsured_pct": 14.6,
+      "diabetes_pct": 20.0,
+      "audit_black_pct": 93.5,
+      "audit_white_pct": 5.3,
+      "lat": 32.3856436953285,
+      "lng": -90.161823482609,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.24",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "0.132",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28083950700",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -0.19,
+      "checkup_pct": 83.8,
+      "predicted_gap": -0.81,
+      "unserved_bsl_pct": 35.6,
+      "no_internet_pct": 28.7,
+      "cellular_only_pct": 34.9,
+      "no_device_pct": 9.7,
+      "no_vehicle_pct": 14.9,
+      "poverty_pct": 33.7,
+      "uninsured_pct": 19.2,
+      "diabetes_pct": 24.8,
+      "audit_black_pct": 72.4,
+      "audit_white_pct": 25.6,
+      "lat": 33.5202024119206,
+      "lng": -90.1813089036095,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.232",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.214",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28027950500",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": -0.29,
+      "checkup_pct": 83.9,
+      "predicted_gap": -0.17,
+      "unserved_bsl_pct": 26.5,
+      "no_internet_pct": 17.6,
+      "cellular_only_pct": 41.5,
+      "no_device_pct": 5.5,
+      "no_vehicle_pct": 12.6,
+      "poverty_pct": 33.0,
+      "uninsured_pct": 15.4,
+      "diabetes_pct": 21.4,
+      "audit_black_pct": 80.1,
+      "audit_white_pct": 16.4,
+      "lat": 34.193079545806,
+      "lng": -90.5940691774576,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.105",
+          "feature": "nearest_safety_net_km"
+        },
+        {
+          "attribution": "0.092",
+          "feature": "no_device_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151001600",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.29,
+      "checkup_pct": 83.9,
+      "predicted_gap": 0.16,
+      "unserved_bsl_pct": 26.1,
+      "no_internet_pct": 17.9,
+      "cellular_only_pct": 36.9,
+      "no_device_pct": 8.5,
+      "no_vehicle_pct": 16.1,
+      "poverty_pct": 26.5,
+      "uninsured_pct": 10.2,
+      "diabetes_pct": 18.4,
+      "audit_black_pct": 64.8,
+      "audit_white_pct": 23.9,
+      "lat": 33.4134632423935,
+      "lng": -90.9133249936241,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.205",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "0.199",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28049000700",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": -0.39,
+      "checkup_pct": 84.0,
+      "predicted_gap": 0.75,
+      "unserved_bsl_pct": 9.3,
+      "no_internet_pct": 7.8,
+      "cellular_only_pct": 17.1,
+      "no_device_pct": 3.7,
+      "no_vehicle_pct": 2.9,
+      "poverty_pct": 29.8,
+      "uninsured_pct": 15.3,
+      "diabetes_pct": 22.4,
+      "audit_black_pct": 94.4,
+      "audit_white_pct": 4.7,
+      "lat": 32.3435492351284,
+      "lng": -90.2598321527213,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.252",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.143",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28083950100",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -0.39,
+      "checkup_pct": 84.0,
+      "predicted_gap": 0.89,
+      "unserved_bsl_pct": 30.7,
+      "no_internet_pct": 20.5,
+      "cellular_only_pct": 52.7,
+      "no_device_pct": 4.1,
+      "no_vehicle_pct": 8.2,
+      "poverty_pct": 8.5,
+      "uninsured_pct": 13.2,
+      "diabetes_pct": 21.1,
+      "audit_black_pct": 39.0,
+      "audit_white_pct": 58.1,
+      "lat": 33.6888802302363,
+      "lng": -90.3534851642803,
+      "top_attributions": [
+        {
+          "attribution": "0.96",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.142",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151000701",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.39,
+      "checkup_pct": 84.0,
+      "predicted_gap": 0.28,
+      "unserved_bsl_pct": 27.8,
+      "no_internet_pct": 16.6,
+      "cellular_only_pct": 35.8,
+      "no_device_pct": 21.5,
+      "no_vehicle_pct": 12.1,
+      "poverty_pct": 17.7,
+      "uninsured_pct": 10.3,
+      "diabetes_pct": 15.9,
+      "audit_black_pct": 72.8,
+      "audit_white_pct": 26.5,
+      "lat": 33.3791588258052,
+      "lng": -91.029086110607,
+      "top_attributions": [
+        {
+          "attribution": "0.571",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.201",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151000400",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.39,
+      "checkup_pct": 84.0,
+      "predicted_gap": -1.69,
+      "unserved_bsl_pct": 33.3,
+      "no_internet_pct": 29.4,
+      "cellular_only_pct": 40.1,
+      "no_device_pct": 22.7,
+      "no_vehicle_pct": 38.5,
+      "poverty_pct": 56.7,
+      "uninsured_pct": 23.7,
+      "diabetes_pct": 31.7,
+      "audit_black_pct": 99.4,
+      "audit_white_pct": 0.7,
+      "lat": 33.4228174388792,
+      "lng": -91.0526679286145,
+      "top_attributions": [
+        {
+          "attribution": "-1.079",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.424",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "0.378",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28151000800",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.39,
+      "checkup_pct": 84.0,
+      "predicted_gap": 0.29,
+      "unserved_bsl_pct": 23.3,
+      "no_internet_pct": 7.9,
+      "cellular_only_pct": 27.7,
+      "no_device_pct": 5.5,
+      "no_vehicle_pct": 6.5,
+      "poverty_pct": 24.7,
+      "uninsured_pct": 9.2,
+      "diabetes_pct": 16.2,
+      "audit_black_pct": 60.9,
+      "audit_white_pct": 32.0,
+      "lat": 33.3460502781296,
+      "lng": -91.0544114757256,
+      "top_attributions": [
+        {
+          "attribution": "0.276",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.252",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151000200",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.49,
+      "checkup_pct": 84.1,
+      "predicted_gap": -0.14,
+      "unserved_bsl_pct": 28.8,
+      "no_internet_pct": 20.7,
+      "cellular_only_pct": 47.7,
+      "no_device_pct": 18.2,
+      "no_vehicle_pct": 12.0,
+      "poverty_pct": 29.4,
+      "uninsured_pct": 12.2,
+      "diabetes_pct": 19.9,
+      "audit_black_pct": 71.6,
+      "audit_white_pct": 28.4,
+      "lat": 33.4721875011438,
+      "lng": -91.0862758624812,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.123",
+          "feature": "no_device_share"
+        },
+        {
+          "attribution": "0.112",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151001300",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.49,
+      "checkup_pct": 84.1,
+      "predicted_gap": -0.81,
+      "unserved_bsl_pct": 28.2,
+      "no_internet_pct": 24.2,
+      "cellular_only_pct": 35.4,
+      "no_device_pct": 24.7,
+      "no_vehicle_pct": 8.1,
+      "poverty_pct": 33.7,
+      "uninsured_pct": 16.1,
+      "diabetes_pct": 23.8,
+      "audit_black_pct": 89.3,
+      "audit_white_pct": 5.5,
+      "lat": 33.4081669211742,
+      "lng": -90.9949124832751,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.233",
+          "feature": "no_device_share"
+        },
+        {
+          "attribution": "-0.103",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28133950401",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": -0.59,
+      "checkup_pct": 84.2,
+      "predicted_gap": 0.7,
+      "unserved_bsl_pct": 19.8,
+      "no_internet_pct": 4.7,
+      "cellular_only_pct": 28.9,
+      "no_device_pct": 1.3,
+      "no_vehicle_pct": 8.6,
+      "poverty_pct": 19.6,
+      "uninsured_pct": 9.5,
+      "diabetes_pct": 14.6,
+      "audit_black_pct": 53.2,
+      "audit_white_pct": 43.6,
+      "lat": 33.4588163692912,
+      "lng": -90.6429049193443,
+      "top_attributions": [
+        {
+          "attribution": "0.493",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.238",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28151002000",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.59,
+      "checkup_pct": 84.2,
+      "predicted_gap": -0.69,
+      "unserved_bsl_pct": 23.6,
+      "no_internet_pct": 15.4,
+      "cellular_only_pct": 17.0,
+      "no_device_pct": 12.3,
+      "no_vehicle_pct": 5.7,
+      "poverty_pct": 37.0,
+      "uninsured_pct": 15.7,
+      "diabetes_pct": 24.9,
+      "audit_black_pct": 75.9,
+      "audit_white_pct": 23.9,
+      "lat": 33.1739565173133,
+      "lng": -90.8550440057527,
+      "top_attributions": [
+        {
+          "attribution": "-0.242",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.101",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28027950400",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": -0.79,
+      "checkup_pct": 84.4,
+      "predicted_gap": -0.04,
+      "unserved_bsl_pct": 25.0,
+      "no_internet_pct": 13.5,
+      "cellular_only_pct": 29.4,
+      "no_device_pct": 13.9,
+      "no_vehicle_pct": 4.0,
+      "poverty_pct": 24.5,
+      "uninsured_pct": 13.4,
+      "diabetes_pct": 21.4,
+      "audit_black_pct": 69.7,
+      "audit_white_pct": 27.4,
+      "lat": 34.2111475628553,
+      "lng": -90.5755038927431,
+      "top_attributions": [
+        {
+          "attribution": "0.285",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.126",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28083950900",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -0.79,
+      "checkup_pct": 84.4,
+      "predicted_gap": -0.95,
+      "unserved_bsl_pct": 38.3,
+      "no_internet_pct": 37.8,
+      "cellular_only_pct": 21.3,
+      "no_device_pct": 23.4,
+      "no_vehicle_pct": 19.4,
+      "poverty_pct": 31.6,
+      "uninsured_pct": 17.6,
+      "diabetes_pct": 23.7,
+      "audit_black_pct": 98.0,
+      "audit_white_pct": 1.3,
+      "lat": 33.5068771727008,
+      "lng": -90.1675212173253,
+      "top_attributions": [
+        {
+          "attribution": "-0.282",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.211",
+          "feature": "no_device_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28133950600",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": -0.79,
+      "checkup_pct": 84.4,
+      "predicted_gap": 0.32,
+      "unserved_bsl_pct": 28.6,
+      "no_internet_pct": 21.3,
+      "cellular_only_pct": 41.6,
+      "no_device_pct": 5.0,
+      "no_vehicle_pct": 8.9,
+      "poverty_pct": 21.4,
+      "uninsured_pct": 11.8,
+      "diabetes_pct": 18.3,
+      "audit_black_pct": 66.5,
+      "audit_white_pct": 30.6,
+      "lat": 33.3625507723471,
+      "lng": -90.671321723478,
+      "top_attributions": [
+        {
+          "attribution": "0.414",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.131",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151002100",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.79,
+      "checkup_pct": 84.4,
+      "predicted_gap": -0.24,
+      "unserved_bsl_pct": 25.5,
+      "no_internet_pct": 13.6,
+      "cellular_only_pct": 58.8,
+      "no_device_pct": 18.3,
+      "no_vehicle_pct": 2.0,
+      "poverty_pct": 26.6,
+      "uninsured_pct": 16.0,
+      "diabetes_pct": 24.1,
+      "audit_black_pct": 92.7,
+      "audit_white_pct": 7.3,
+      "lat": 33.1974753035683,
+      "lng": -90.8696461299042,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.195",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.156",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28151000300",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.89,
+      "checkup_pct": 84.5,
+      "predicted_gap": -0.62,
+      "unserved_bsl_pct": 25.4,
+      "no_internet_pct": 15.2,
+      "cellular_only_pct": 49.8,
+      "no_device_pct": 9.9,
+      "no_vehicle_pct": 13.4,
+      "poverty_pct": 38.9,
+      "uninsured_pct": 17.9,
+      "diabetes_pct": 25.9,
+      "audit_black_pct": 89.0,
+      "audit_white_pct": 7.3,
+      "lat": 33.4299089187845,
+      "lng": -91.0293959762182,
+      "top_attributions": [
+        {
+          "attribution": "-0.325",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.153",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28083950400",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -0.99,
+      "checkup_pct": 84.6,
+      "predicted_gap": 0.21,
+      "unserved_bsl_pct": 26.9,
+      "no_internet_pct": 14.1,
+      "cellular_only_pct": 36.6,
+      "no_device_pct": 12.1,
+      "no_vehicle_pct": 4.4,
+      "poverty_pct": 18.5,
+      "uninsured_pct": 12.2,
+      "diabetes_pct": 18.3,
+      "audit_black_pct": 83.8,
+      "audit_white_pct": 10.4,
+      "lat": 33.4329615442429,
+      "lng": -90.2125654864956,
+      "top_attributions": [
+        {
+          "attribution": "0.54",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.121",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28133950200",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": -0.99,
+      "checkup_pct": 84.6,
+      "predicted_gap": 0.02,
+      "unserved_bsl_pct": 26.3,
+      "no_internet_pct": 18.1,
+      "cellular_only_pct": 48.0,
+      "no_device_pct": 9.7,
+      "no_vehicle_pct": 16.9,
+      "poverty_pct": 29.2,
+      "uninsured_pct": 15.7,
+      "diabetes_pct": 22.5,
+      "audit_black_pct": 70.2,
+      "audit_white_pct": 29.0,
+      "lat": 33.6570651428161,
+      "lng": -90.5833083118879,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.113",
+          "feature": "nearest_safety_net_km"
+        },
+        {
+          "attribution": "0.091",
+          "feature": "cellular_only_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28151001100",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -0.99,
+      "checkup_pct": 84.6,
+      "predicted_gap": -0.69,
+      "unserved_bsl_pct": 25.2,
+      "no_internet_pct": 14.1,
+      "cellular_only_pct": 52.2,
+      "no_device_pct": 14.3,
+      "no_vehicle_pct": 27.8,
+      "poverty_pct": 43.5,
+      "uninsured_pct": 18.6,
+      "diabetes_pct": 27.9,
+      "audit_black_pct": 98.4,
+      "audit_white_pct": 0.4,
+      "lat": 33.4057605541095,
+      "lng": -91.0416114909453,
+      "top_attributions": [
+        {
+          "attribution": "-0.519",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.222",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28151001000",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -1.09,
+      "checkup_pct": 84.7,
+      "predicted_gap": -0.59,
+      "unserved_bsl_pct": 31.9,
+      "no_internet_pct": 20.6,
+      "cellular_only_pct": 49.3,
+      "no_device_pct": 20.3,
+      "no_vehicle_pct": 46.3,
+      "poverty_pct": 42.8,
+      "uninsured_pct": 17.7,
+      "diabetes_pct": 26.7,
+      "audit_black_pct": 94.5,
+      "audit_white_pct": 1.9,
+      "lat": 33.4026983438749,
+      "lng": -91.052142356977,
+      "top_attributions": [
+        {
+          "attribution": "0.492",
+          "feature": "no_vehicle_share"
+        },
+        {
+          "attribution": "-0.491",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28083950200",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -1.19,
+      "checkup_pct": 84.8,
+      "predicted_gap": -1.84,
+      "unserved_bsl_pct": 36.1,
+      "no_internet_pct": 34.1,
+      "cellular_only_pct": 29.6,
+      "no_device_pct": 14.6,
+      "no_vehicle_pct": 17.1,
+      "poverty_pct": 57.7,
+      "uninsured_pct": 18.7,
+      "diabetes_pct": 27.0,
+      "audit_black_pct": 73.3,
+      "audit_white_pct": 26.1,
+      "lat": 33.6251246333851,
+      "lng": -90.1937233371899,
+      "top_attributions": [
+        {
+          "attribution": "-1.12",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.242",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28027950600",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": -1.39,
+      "checkup_pct": 85.0,
+      "predicted_gap": -0.35,
+      "unserved_bsl_pct": 24.8,
+      "no_internet_pct": 11.8,
+      "cellular_only_pct": 29.9,
+      "no_device_pct": 11.8,
+      "no_vehicle_pct": 9.8,
+      "poverty_pct": 35.6,
+      "uninsured_pct": 12.8,
+      "diabetes_pct": 20.6,
+      "audit_black_pct": 99.4,
+      "audit_white_pct": 0.0,
+      "lat": 34.1946965732559,
+      "lng": -90.5684843828266,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.187",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.088",
+          "feature": "nearest_safety_net_km"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28027950100",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": -1.49,
+      "checkup_pct": 85.1,
+      "predicted_gap": -0.93,
+      "unserved_bsl_pct": 31.8,
+      "no_internet_pct": 21.2,
+      "cellular_only_pct": 52.3,
+      "no_device_pct": 16.7,
+      "no_vehicle_pct": 20.9,
+      "poverty_pct": 47.6,
+      "uninsured_pct": 15.6,
+      "diabetes_pct": 25.1,
+      "audit_black_pct": 86.0,
+      "audit_white_pct": 11.6,
+      "lat": 34.3651812406473,
+      "lng": -90.5512417298665,
+      "top_attributions": [
+        {
+          "attribution": "-0.692",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.163",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28083950800",
+      "county": "Leflore County",
+      "context": "Rural",
+      "checkup_gap": -1.49,
+      "checkup_pct": 85.1,
+      "predicted_gap": -1.42,
+      "unserved_bsl_pct": 32.3,
+      "no_internet_pct": 26.9,
+      "cellular_only_pct": 35.9,
+      "no_device_pct": 19.1,
+      "no_vehicle_pct": 21.7,
+      "poverty_pct": 49.4,
+      "uninsured_pct": 18.6,
+      "diabetes_pct": 27.3,
+      "audit_black_pct": 95.4,
+      "audit_white_pct": 0.8,
+      "lat": 33.5046759164612,
+      "lng": -90.1953781977785,
+      "top_attributions": [
+        {
+          "attribution": "-0.769",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.186",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28133950402",
+      "county": "Sunflower County",
+      "context": "Rural",
+      "checkup_gap": -1.49,
+      "checkup_pct": 85.1,
+      "predicted_gap": -0.33,
+      "unserved_bsl_pct": 26.4,
+      "no_internet_pct": 17.2,
+      "cellular_only_pct": 37.8,
+      "no_device_pct": 9.5,
+      "no_vehicle_pct": 10.1,
+      "poverty_pct": 31.7,
+      "uninsured_pct": 16.0,
+      "diabetes_pct": 23.7,
+      "audit_black_pct": 99.0,
+      "audit_white_pct": 0.5,
+      "lat": 33.4383444181126,
+      "lng": -90.6557143388196,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.065",
+          "feature": "uninsured_adults_pct"
+        },
+        {
+          "attribution": "-0.063",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049000800",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": -1.69,
+      "checkup_pct": 85.3,
+      "predicted_gap": 0.08,
+      "unserved_bsl_pct": 9.8,
+      "no_internet_pct": 6.6,
+      "cellular_only_pct": 24.8,
+      "no_device_pct": 10.3,
+      "no_vehicle_pct": 5.7,
+      "poverty_pct": 43.3,
+      "uninsured_pct": 16.4,
+      "diabetes_pct": 26.4,
+      "audit_black_pct": 99.3,
+      "audit_white_pct": 0.7,
+      "lat": 32.3401894314441,
+      "lng": -90.2267659697494,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.511",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.241",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28011950100",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": -2.09,
+      "checkup_pct": 85.7,
+      "predicted_gap": -1.24,
+      "unserved_bsl_pct": 33.7,
+      "no_internet_pct": 24.5,
+      "cellular_only_pct": 15.8,
+      "no_device_pct": 8.6,
+      "no_vehicle_pct": 15.6,
+      "poverty_pct": 46.8,
+      "uninsured_pct": 17.6,
+      "diabetes_pct": 28.2,
+      "audit_black_pct": 87.8,
+      "audit_white_pct": 10.0,
+      "lat": 34.0145030656481,
+      "lng": -90.8195606113577,
+      "top_attributions": [
+        {
+          "attribution": "-0.659",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.198",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28011950200",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": -2.29,
+      "checkup_pct": 85.9,
+      "predicted_gap": -1.28,
+      "unserved_bsl_pct": 36.9,
+      "no_internet_pct": 30.5,
+      "cellular_only_pct": 34.1,
+      "no_device_pct": 22.9,
+      "no_vehicle_pct": 26.0,
+      "poverty_pct": 45.8,
+      "uninsured_pct": 16.2,
+      "diabetes_pct": 27.1,
+      "audit_black_pct": 86.3,
+      "audit_white_pct": 12.8,
+      "lat": 33.8518338339654,
+      "lng": -90.9492986189557,
+      "top_attributions": [
+        {
+          "attribution": "-0.618",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.257",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28011950701",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": -2.29,
+      "checkup_pct": 85.9,
+      "predicted_gap": -0.61,
+      "unserved_bsl_pct": 23.2,
+      "no_internet_pct": 13.8,
+      "cellular_only_pct": 28.2,
+      "no_device_pct": 5.7,
+      "no_vehicle_pct": 12.5,
+      "poverty_pct": 36.8,
+      "uninsured_pct": 19.3,
+      "diabetes_pct": 28.7,
+      "audit_black_pct": 89.6,
+      "audit_white_pct": 10.4,
+      "lat": 33.7475480712045,
+      "lng": -90.706075316229,
+      "top_attributions": [
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.234",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.219",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "BEAD Wireline Subsidy & Kiosk",
+      "tier": "Infrastructure"
+    },
+    {
+      "geoid": "28049000500",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": -2.29,
+      "checkup_pct": 85.9,
+      "predicted_gap": 1.06,
+      "unserved_bsl_pct": 7.5,
+      "no_internet_pct": 6.3,
+      "cellular_only_pct": 27.9,
+      "no_device_pct": 4.8,
+      "no_vehicle_pct": 6.7,
+      "poverty_pct": 26.9,
+      "uninsured_pct": 13.4,
+      "diabetes_pct": 24.3,
+      "audit_black_pct": 95.7,
+      "audit_white_pct": 0.4,
+      "lat": 32.3607738026444,
+      "lng": -90.1821873350727,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.283",
+          "feature": "unserved_bsl_share"
+        },
+        {
+          "attribution": "0.184",
+          "feature": "poverty_rate"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28049002400",
+      "county": "Hinds County",
+      "context": "Urban Comparator",
+      "checkup_gap": -2.29,
+      "checkup_pct": 85.9,
+      "predicted_gap": 0.17,
+      "unserved_bsl_pct": 11.8,
+      "no_internet_pct": 13.0,
+      "cellular_only_pct": 24.0,
+      "no_device_pct": 9.7,
+      "no_vehicle_pct": 12.4,
+      "poverty_pct": 43.4,
+      "uninsured_pct": 16.1,
+      "diabetes_pct": 27.8,
+      "audit_black_pct": 98.7,
+      "audit_white_pct": 0.7,
+      "lat": 32.3034176467277,
+      "lng": -90.2299493596966,
+      "top_attributions": [
+        {
+          "attribution": "0.624",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.514",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "0.205",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Cellular Tablet Lending Kit",
+      "tier": "Device Kit"
+    },
+    {
+      "geoid": "28151001200",
+      "county": "Washington County",
+      "context": "Rural",
+      "checkup_gap": -2.29,
+      "checkup_pct": 85.9,
+      "predicted_gap": -1.37,
+      "unserved_bsl_pct": 32.0,
+      "no_internet_pct": 31.5,
+      "cellular_only_pct": 33.8,
+      "no_device_pct": 18.3,
+      "no_vehicle_pct": 19.4,
+      "poverty_pct": 48.2,
+      "uninsured_pct": 19.5,
+      "diabetes_pct": 31.3,
+      "audit_black_pct": 96.3,
+      "audit_white_pct": 3.6,
+      "lat": 33.4069061288432,
+      "lng": -91.0302906825179,
+      "top_attributions": [
+        {
+          "attribution": "-0.717",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.228",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28011950702",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": -2.49,
+      "checkup_pct": 86.1,
+      "predicted_gap": -0.98,
+      "unserved_bsl_pct": 32.1,
+      "no_internet_pct": 27.0,
+      "cellular_only_pct": 12.3,
+      "no_device_pct": 12.6,
+      "no_vehicle_pct": 17.6,
+      "poverty_pct": 44.3,
+      "uninsured_pct": 14.2,
+      "diabetes_pct": 24.9,
+      "audit_black_pct": 78.9,
+      "audit_white_pct": 19.8,
+      "lat": 33.7290498475045,
+      "lng": -90.7190425266965,
+      "top_attributions": [
+        {
+          "attribution": "-0.552",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "-0.167",
+          "feature": "unserved_bsl_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28027950700",
+      "county": "Coahoma County",
+      "context": "Rural",
+      "checkup_gap": -2.59,
+      "checkup_pct": 86.2,
+      "predicted_gap": -1.49,
+      "unserved_bsl_pct": 29.7,
+      "no_internet_pct": 26.9,
+      "cellular_only_pct": 30.8,
+      "no_device_pct": 17.3,
+      "no_vehicle_pct": 22.6,
+      "poverty_pct": 57.8,
+      "uninsured_pct": 16.9,
+      "diabetes_pct": 28.6,
+      "audit_black_pct": 97.7,
+      "audit_white_pct": 1.3,
+      "lat": 34.1931932914569,
+      "lng": -90.5520762052452,
+      "top_attributions": [
+        {
+          "attribution": "-1.123",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.145",
+          "feature": "no_vehicle_share"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    },
+    {
+      "geoid": "28011950300",
+      "county": "Bolivar County",
+      "context": "Rural",
+      "checkup_gap": -2.79,
+      "checkup_pct": 86.4,
+      "predicted_gap": -0.58,
+      "unserved_bsl_pct": 26.2,
+      "no_internet_pct": 20.3,
+      "cellular_only_pct": 24.0,
+      "no_device_pct": 12.6,
+      "no_vehicle_pct": 15.2,
+      "poverty_pct": 37.3,
+      "uninsured_pct": 12.7,
+      "diabetes_pct": 23.8,
+      "audit_black_pct": 85.6,
+      "audit_white_pct": 13.7,
+      "lat": 33.8735139509324,
+      "lng": -90.7619016538981,
+      "top_attributions": [
+        {
+          "attribution": "-0.257",
+          "feature": "poverty_rate"
+        },
+        {
+          "attribution": "-0.241",
+          "feature": "rural_urban_context"
+        },
+        {
+          "attribution": "0.089",
+          "feature": "uninsured_adults_pct"
+        }
+      ],
+      "intervention": "Mobile Health Van (Double Jeopardy)",
+      "tier": "Mobile Care"
+    }
+  ],
+  "facilities": [
+    {
+      "name": "Quitman County Hospital, Llc",
+      "county": "Quitman County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.285165,
+      "lng": -90.301469
+    },
+    {
+      "name": "Quitman Community Hospital",
+      "county": "Quitman County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.289611,
+      "lng": -90.300144
+    },
+    {
+      "name": "Calhoun Health Services",
+      "county": "Calhoun County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 33.829331,
+      "lng": -89.35387
+    },
+    {
+      "name": "Independent Healthcare Management, Inc",
+      "county": "Scott County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 32.385327,
+      "lng": -89.467771
+    },
+    {
+      "name": "Copiah County Medical Center",
+      "county": "Copiah County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 18.0,
+      "lat": 31.830343,
+      "lng": -90.466344
+    },
+    {
+      "name": "Simpson Community Healthcare, Inc.",
+      "county": "Simpson County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.952501,
+      "lng": -89.82093
+    },
+    {
+      "name": "Scott Regional Medical Center, Inc.",
+      "county": "Scott County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 32.309243,
+      "lng": -89.663092
+    },
+    {
+      "name": "Baptist Medical Center - Yazoo, Inc",
+      "county": "Yazoo County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.840393,
+      "lng": -90.513063
+    },
+    {
+      "name": "University Of Mississippi Medical Center",
+      "county": "Hinds County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.339682,
+      "lng": -90.160187
+    },
+    {
+      "name": "Greene County Hospital",
+      "county": "Greene County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 31.170867,
+      "lng": -88.627251
+    },
+    {
+      "name": "George County Hospital",
+      "county": "Greene County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 31.164953,
+      "lng": -88.626216
+    },
+    {
+      "name": "Prentiss Regional Hospital And Extended Care Facility, Inc.",
+      "county": "Jefferson Davis County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.621796,
+      "lng": -89.853746
+    },
+    {
+      "name": "Stone County Hospital, Inc.",
+      "county": "Stone County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 18.0,
+      "lat": 30.905613,
+      "lng": -89.0877
+    },
+    {
+      "name": "Southwest Mississippi Regional Medical Center",
+      "county": "Lawrence County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 16.0,
+      "lat": 31.542798,
+      "lng": -90.145836
+    },
+    {
+      "name": "Walthall County General Hospital",
+      "county": "Walthall County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.125999,
+      "lng": -90.126242
+    },
+    {
+      "name": "Walthall County General Hospital",
+      "county": "Walthall County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.128437,
+      "lng": -90.126081
+    },
+    {
+      "name": "Lifebrite Hospital Group Of Aberdeen Llc",
+      "county": "Monroe County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 33.846,
+      "lng": -88.56767
+    },
+    {
+      "name": "Brandywine Health Services Of Mississippi, Inc",
+      "county": "Choctaw County",
+      "type": "Critical Access Hospital (CAH)",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 33.349186,
+      "lng": -89.185881
+    },
+    {
+      "name": "North Mississippi Primary Health Care, Inc.",
+      "county": "Tippah County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.934046,
+      "lng": -88.853464
+    },
+    {
+      "name": "Delta Health Center, Inc",
+      "county": "Washington County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.38725,
+      "lng": -90.862292
+    },
+    {
+      "name": "Delta Health Center Inc",
+      "county": "Bolivar County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 25.0,
+      "lat": 33.899967,
+      "lng": -90.723317
+    },
+    {
+      "name": "Access Family Health Services, Inc.",
+      "county": "Chickasaw County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 33.973583,
+      "lng": -88.756818
+    },
+    {
+      "name": "Mallory Community Health",
+      "county": "Leflore County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.526454,
+      "lng": -90.140972
+    },
+    {
+      "name": "Aaron E Henry Community Health",
+      "county": "Tallahatchie County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.983218,
+      "lng": -90.375752
+    },
+    {
+      "name": "Mallory Community Health",
+      "county": "Holmes County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 25.0,
+      "lat": 33.130941,
+      "lng": -90.117167
+    },
+    {
+      "name": "Mallory Community Health",
+      "county": "Carroll County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 33.298097,
+      "lng": -89.755961
+    },
+    {
+      "name": "Central Mississippi Civic Improvement Association, Inc",
+      "county": "Hinds County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.39481,
+      "lng": -90.221112
+    },
+    {
+      "name": "Central Mississippi Civic Improvement Association",
+      "county": "Hinds County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.396341,
+      "lng": -90.221797
+    },
+    {
+      "name": "North Forrest Attendance Center",
+      "county": "Forrest County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.232339,
+      "lng": -89.263399
+    },
+    {
+      "name": "Thames Elementary School",
+      "county": "Lamar County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 14.0,
+      "lat": 31.334858,
+      "lng": -89.416508
+    },
+    {
+      "name": "Brooklyn Family Health Center",
+      "county": "Perry County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 31.067163,
+      "lng": -89.065423
+    },
+    {
+      "name": "Coastal Family Health Center, Inc",
+      "county": "George County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 18.0,
+      "lat": 30.887087,
+      "lng": -88.595171
+    },
+    {
+      "name": "Family Health Care Clinic, Inc.",
+      "county": "Jefferson Davis County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.620326,
+      "lng": -89.851633
+    },
+    {
+      "name": "Greene Area Medical Extenders, Inc",
+      "county": "Perry County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 31.382856,
+      "lng": -88.86883
+    },
+    {
+      "name": "Coastal Family Health Center Inc",
+      "county": "Harrison County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 20.0,
+      "lat": 30.605281,
+      "lng": -89.109877
+    },
+    {
+      "name": "Amite County Medical Services, Inc.",
+      "county": "Amite County",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 31.222519,
+      "lng": -90.992703
+    },
+    {
+      "name": "Clarksdale Hma Llc",
+      "county": "Coahoma County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 34.163473,
+      "lng": -90.612665
+    },
+    {
+      "name": "South Sunflower County Hospital",
+      "county": "Sunflower County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 17.0,
+      "lat": 33.451442,
+      "lng": -90.679245
+    },
+    {
+      "name": "Magnolia Regional Health Center",
+      "county": "Alcorn County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 20.0,
+      "lat": 34.921156,
+      "lng": -88.558982
+    },
+    {
+      "name": "Greenwood Leflore Hospital",
+      "county": "Leflore County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.527851,
+      "lng": -90.138616
+    },
+    {
+      "name": "Yalobusha General Hospital",
+      "county": "Yalobusha County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.130193,
+      "lng": -89.593306
+    },
+    {
+      "name": "Rankin Medical Center",
+      "county": "Rankin County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.193438,
+      "lng": -89.896616
+    },
+    {
+      "name": "Montfort Jones Memorial Hospital",
+      "county": "Attala County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 33.017412,
+      "lng": -89.541742
+    },
+    {
+      "name": "University Physicians. Pllc",
+      "county": "Madison County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.506574,
+      "lng": -90.139934
+    },
+    {
+      "name": "Natchez Hospital Company Llc",
+      "county": "Adams County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.504074,
+      "lng": -91.355027
+    },
+    {
+      "name": "Guardian Angel Healthcare Ii, Inc",
+      "county": "Smith County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 20.0,
+      "lat": 32.048094,
+      "lng": -89.491106
+    },
+    {
+      "name": "Mississippi State Hospital At Whitfield",
+      "county": "Rankin County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.244874,
+      "lng": -90.06751
+    },
+    {
+      "name": "State Of Mississippi - University Of Mississippi Medical Center",
+      "county": "Hinds County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.332315,
+      "lng": -90.15989
+    },
+    {
+      "name": "University Of Mississippi Medical Center",
+      "county": "Hinds County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.336205,
+      "lng": -90.160294
+    },
+    {
+      "name": "River Oaks Hospital Llc",
+      "county": "Rankin County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.332272,
+      "lng": -90.084702
+    },
+    {
+      "name": "Forrest County General Hospital",
+      "county": "Forrest County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.236401,
+      "lng": -89.261182
+    },
+    {
+      "name": "South Central Reg Med Ctr - Vfc",
+      "county": "Jones County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 31.694804,
+      "lng": -89.150872
+    },
+    {
+      "name": "U.S Air Force",
+      "county": "Harrison County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 20.0,
+      "lat": 30.412216,
+      "lng": -88.91926
+    },
+    {
+      "name": "King's Daughters Medical Center",
+      "county": "Lincoln County",
+      "type": "General Acute Care Hospital",
+      "safety_net": true,
+      "hpsa": 17.0,
+      "lat": 31.565956,
+      "lng": -90.473882
+    },
+    {
+      "name": "Corkern Wellness Clinic",
+      "county": "Panola County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 18.0,
+      "lat": 34.30099,
+      "lng": -89.949205
+    },
+    {
+      "name": "Wheeler Clinic Inc.",
+      "county": "Prentiss County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 14.0,
+      "lat": 34.648872,
+      "lng": -88.532495
+    },
+    {
+      "name": "Bmc Llc.",
+      "county": "Tishomingo County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 9.0,
+      "lat": 34.833198,
+      "lng": -88.343751
+    },
+    {
+      "name": "Health Care Engineers, Llc",
+      "county": "Calhoun County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 33.828325,
+      "lng": -89.350698
+    },
+    {
+      "name": "Water Valley Medical Clinic Llc",
+      "county": "Yalobusha County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.133867,
+      "lng": -89.5954
+    },
+    {
+      "name": "Everycare Express Clinic",
+      "county": "Madison County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.632913,
+      "lng": -89.992415
+    },
+    {
+      "name": "Premier Medical Group Of Mississippi Llc",
+      "county": "Attala County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 33.014971,
+      "lng": -89.540748
+    },
+    {
+      "name": "Quad Intermed Company Llc",
+      "county": "Madison County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.502231,
+      "lng": -90.139024
+    },
+    {
+      "name": "Ridgeland Family Medical Ctr",
+      "county": "Madison County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.425601,
+      "lng": -90.163491
+    },
+    {
+      "name": "Quad Intermed Company Llc",
+      "county": "Rankin County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.263909,
+      "lng": -90.090709
+    },
+    {
+      "name": "Mall Services, Llc",
+      "county": "Hinds County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.398299,
+      "lng": -90.227735
+    },
+    {
+      "name": "University Family Medicine Associates, Pllc",
+      "county": "Hinds County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.330713,
+      "lng": -90.159539
+    },
+    {
+      "name": "Mississippi Medical Specialists Pc",
+      "county": "Rankin County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.338918,
+      "lng": -90.08769
+    },
+    {
+      "name": "All Mississippi Hearing, Inc",
+      "county": "Rankin County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.338757,
+      "lng": -90.089657
+    },
+    {
+      "name": "Indian Springs Medical Clinic Llc",
+      "county": "Neshoba County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 32.799758,
+      "lng": -89.12743
+    },
+    {
+      "name": "Wayne General Hospital",
+      "county": "Wayne County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 13.0,
+      "lat": 31.683912,
+      "lng": -88.666083
+    },
+    {
+      "name": "Franklin County Memorial Hospital",
+      "county": "Franklin County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 31.45965,
+      "lng": -90.872312
+    },
+    {
+      "name": "Lifebrite Hospital Group Of Aberdeen Llc",
+      "county": "Monroe County",
+      "type": "Outpatient Community Health Clinic",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 33.842152,
+      "lng": -88.562455
+    },
+    {
+      "name": "Physicians And Surgeons Hospital Group",
+      "county": "Panola County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 18.0,
+      "lat": 34.298324,
+      "lng": -89.95404
+    },
+    {
+      "name": "Highway 15 Medical Clinic Pa",
+      "county": "Union County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 21.0,
+      "lat": 34.486319,
+      "lng": -88.992239
+    },
+    {
+      "name": "Bolivar Physician Practices Llc",
+      "county": "Bolivar County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 25.0,
+      "lat": 33.839156,
+      "lng": -90.977064
+    },
+    {
+      "name": "Greenwood Leflore Hospital",
+      "county": "Leflore County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.525551,
+      "lng": -90.13777
+    },
+    {
+      "name": "State Of Mississippi - University Of Mississippi Medical Center",
+      "county": "Leflore County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 33.529425,
+      "lng": -90.141264
+    },
+    {
+      "name": "Psp Medical Clinic Llc",
+      "county": "Madison County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.630311,
+      "lng": -89.993562
+    },
+    {
+      "name": "Magee Benevolent Association",
+      "county": "Smith County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 20.0,
+      "lat": 31.900899,
+      "lng": -89.541496
+    },
+    {
+      "name": "The New Horizon Comprehensive Healthcare Services, Inc.",
+      "county": "Madison County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 24.0,
+      "lat": 32.873501,
+      "lng": -89.996837
+    },
+    {
+      "name": "Sharkey Issaquena Community Hospital",
+      "county": "Sharkey County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 15.0,
+      "lat": 32.821581,
+      "lng": -90.908534
+    },
+    {
+      "name": "Ncc",
+      "county": "Hinds County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 23.0,
+      "lat": 32.339697,
+      "lng": -90.163156
+    },
+    {
+      "name": "Mhs, Inc.",
+      "county": "Noxubee County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 33.090129,
+      "lng": -88.55585
+    },
+    {
+      "name": "Neshoba County General Hospital",
+      "county": "Neshoba County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 32.792379,
+      "lng": -89.129258
+    },
+    {
+      "name": "South Central Clinics, Inc",
+      "county": "Jones County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 31.697079,
+      "lng": -89.147253
+    },
+    {
+      "name": "Forrest County General Hospital",
+      "county": "Perry County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 19.0,
+      "lat": 31.387686,
+      "lng": -88.867687
+    },
+    {
+      "name": "Hancock Medical Health Services, Inc.",
+      "county": "Hancock County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 9.0,
+      "lat": 30.273407,
+      "lng": -89.477793
+    },
+    {
+      "name": "King's Daughters Medical Center",
+      "county": "Lincoln County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 17.0,
+      "lat": 31.570297,
+      "lng": -90.471606
+    },
+    {
+      "name": "Pioneer Health Services Of Monroe County, Inc.",
+      "county": "Monroe County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 22.0,
+      "lat": 33.845126,
+      "lng": -88.563234
+    },
+    {
+      "name": "Webster Health Services, Inc.",
+      "county": "Webster County",
+      "type": "Rural Health Clinic (RHC)",
+      "safety_net": true,
+      "hpsa": 13.0,
+      "lat": 33.576663,
+      "lng": -89.305118
+    }
+  ],
+  "closures": [
+    {
+      "name": "Quitman County Hospital Rural Acute Closure",
+      "county": "Quitman / Coahoma Catchment",
+      "year": "2016",
+      "type": "Critical Access Hospital (CAH)",
+      "lat": 34.2568,
+      "lng": -90.2723
+    },
+    {
+      "name": "Lumberton Elementary School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.015014,
+      "lng": -89.475106
+    },
+    {
+      "name": "Southeast Mississippi Rural Health Initiative, Inc",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.015503,
+      "lng": -89.465692
+    },
+    {
+      "name": "Baxterville School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.008788,
+      "lng": -89.472194
+    },
+    {
+      "name": "Grace Christian Elementary School",
+      "county": "Forrest County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.236272,
+      "lng": -89.270845
+    },
+    {
+      "name": "Sumrall Elementary School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.367778,
+      "lng": -89.575425
+    },
+    {
+      "name": "Purvis High School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.157549,
+      "lng": -89.410094
+    },
+    {
+      "name": "Sumrall High School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.373637,
+      "lng": -89.574417
+    },
+    {
+      "name": "Lumberton High School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.014215,
+      "lng": -89.473861
+    },
+    {
+      "name": "Sumrall Middle School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.367856,
+      "lng": -89.577573
+    },
+    {
+      "name": "Oak Grove High School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.32952,
+      "lng": -89.413377
+    },
+    {
+      "name": "Lamar County School Clinic",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.156124,
+      "lng": -89.418332
+    },
+    {
+      "name": "Purvis Lower Elementary School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.154849,
+      "lng": -89.41493
+    },
+    {
+      "name": "Purvis Upper Elementary School",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.158862,
+      "lng": -89.413861
+    },
+    {
+      "name": "Southeast Mississippi Rural Health Initiative, Inc",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.33798,
+      "lng": -89.416192
+    },
+    {
+      "name": "Oak Grove Longleaf",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.328429,
+      "lng": -89.414091
+    },
+    {
+      "name": "Oak Grove Elementary",
+      "county": "Lamar County",
+      "year": "2021",
+      "type": "Federally Qualified Health Center (FQHC)",
+      "lat": 31.328722,
+      "lng": -89.409224
+    },
+    {
+      "name": "Greenwood Leflore Hospital Inpatient Service Reductions",
+      "county": "Leflore County",
+      "year": "2023",
+      "type": "Rural Regional Hospital",
+      "lat": 33.5176,
+      "lng": -90.167
+    }
+  ]
+};
+
+    function initApp() {
+      try {
+        appData = EMBEDDED_DATA;
+        setupCountyFilter();
+        initMap();
+        renderTable(appData.tracts);
+        lucide.createIcons();
+      } catch (err) {
+        console.error("Failed to initialize dataset:", err);
+      }
+    }
+
+    function setupCountyFilter() {
+      const counties = Array.from(new Set(appData.tracts.map(t => t.county))).sort();
+      const sel = document.getElementById('countyFilter');
+      counties.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c + " County";
+        sel.appendChild(opt);
+      });
+
+      sel.addEventListener('change', () => applyFilters());
+      document.getElementById('layerSelect').addEventListener('change', () => applyFilters());
+      document.getElementById('toggleClosures').addEventListener('change', () => applyFilters());
+      document.getElementById('toggleFacilities').addEventListener('change', () => applyFilters());
+    }
+
+    function initMap() {
+      map = L.map('map').setView([33.4, -90.5], 8);
+      
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        maxZoom: 18
+      }).addTo(map);
+
+      renderMapLayers();
+    }
+
+    function renderMapLayers() {
+      tractMarkers.forEach(m => map.removeLayer(m));
+      facilityMarkers.forEach(m => map.removeLayer(m));
+      closureMarkers.forEach(m => map.removeLayer(m));
+      tractMarkers = [];
+      facilityMarkers = [];
+      closureMarkers = [];
+
+      const selectedCounty = document.getElementById('countyFilter').value;
+      const layerType = document.getElementById('layerSelect').value;
+      const showClosures = document.getElementById('toggleClosures').checked;
+      const showFacilities = document.getElementById('toggleFacilities').checked;
+
+      const filteredTracts = appData.tracts.filter(t => selectedCounty === 'ALL' || t.county === selectedCounty);
+
+      filteredTracts.forEach(t => {
+        if (!t.lat || !t.lng) return;
+
+        let color = '#10b981';
+        let val = t.predicted_gap;
+        let radius = 7;
+
+        if (layerType === 'checkup_gap') {
+          if (val > 3.0) color = '#ef4444';
+          else if (val > 1.0) color = '#f59e0b';
+          else color = '#10b981';
+        } else if (layerType === 'unserved_bsl') {
+          if (t.unserved_bsl_pct > 25) color = '#ef4444';
+          else if (t.unserved_bsl_pct > 15) color = '#f59e0b';
+          else color = '#3b82f6';
+        } else if (layerType === 'no_device') {
+          if (t.no_device_pct > 20) color = '#ef4444';
+          else if (t.no_device_pct > 10) color = '#f59e0b';
+          else color = '#8b5cf6';
+        } else if (layerType === 'no_vehicle') {
+          if (t.no_vehicle_pct > 20) color = '#ef4444';
+          else if (t.no_vehicle_pct > 10) color = '#f59e0b';
+          else color = '#06b6d4';
+        }
+
+        const circle = L.circleMarker([t.lat, t.lng], {
+          radius: radius,
+          fillColor: color,
+          color: '#ffffff',
+          weight: 1.2,
+          opacity: 0.9,
+          fillOpacity: 0.8
+        });
+
+        circle.bindPopup(
+          '<div class="text-slate-900 text-xs font-sans">' +
+            '<div class="font-bold text-sm text-slate-800">Tract ' + t.geoid + '</div>' +
+            '<div class="text-slate-600 mb-1.5">' + t.county + ' County • ' + t.context + '</div>' +
+            '<div class="space-y-0.5 border-t border-slate-200 pt-1.5">' +
+              '<div><strong>Pred. Checkup Gap:</strong> <span class="text-rose-600 font-semibold">+' + t.predicted_gap + ' pts</span></div>' +
+              '<div><strong>Unserved Broadband:</strong> ' + t.unserved_bsl_pct + '%</div>' +
+              '<div><strong>No Device Share:</strong> ' + t.no_device_pct + '%</div>' +
+              '<div><strong>No Vehicle Share:</strong> ' + t.no_vehicle_pct + '%</div>' +
+              '<div><strong>Poverty Rate:</strong> ' + t.poverty_pct + '%</div>' +
+            '</div>' +
+            '<div class="mt-2 pt-1 border-t border-slate-200">' +
+              '<span class="inline-block bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded font-semibold">' +
+                t.intervention +
+              '</span>' +
+            '</div>' +
+          '</div>'
+        );
+
+        circle.addTo(map);
+        tractMarkers.push(circle);
+      });
+
+      if (showClosures) {
+        appData.closures.forEach(c => {
+          if (selectedCounty !== 'ALL' && c.county !== selectedCounty) return;
+          const marker = L.circleMarker([c.lat, c.lng], {
+            radius: 8,
+            fillColor: '#a855f7',
+            color: '#ffffff',
+            weight: 2,
+            opacity: 1,
+            fillOpacity: 0.9
+          });
+
+          marker.bindPopup(
+            '<div class="text-slate-900 text-xs font-sans">' +
+              '<span class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">10-Yr Closure</span>' +
+              '<div class="font-bold text-sm mt-1 text-slate-900">' + c.name + '</div>' +
+              '<div class="text-slate-600">' + c.county + ' County • Closed ' + c.year + '</div>' +
+              '<div class="text-[11px] text-slate-500 mt-1">Prior: ' + (c.type || 'Rural Hospital / Clinic') + '</div>' +
+            '</div>'
+          );
+          marker.addTo(map);
+          closureMarkers.push(marker);
+        });
+      }
+
+      if (showFacilities) {
+        appData.facilities.forEach(f => {
+          if (selectedCounty !== 'ALL' && f.county !== selectedCounty) return;
+          const marker = L.circleMarker([f.lat, f.lng], {
+            radius: 4.5,
+            fillColor: f.safety_net ? '#3b82f6' : '#64748b',
+            color: '#ffffff',
+            weight: 1,
+            opacity: 0.9,
+            fillOpacity: 0.7
+          });
+
+          marker.bindPopup(
+            '<div class="text-slate-900 text-xs font-sans">' +
+              '<span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] font-bold">Active Provider</span>' +
+              '<div class="font-bold mt-1">' + f.name + '</div>' +
+              '<div class="text-slate-600">' + f.county + ' County</div>' +
+              '<div class="text-[11px] text-slate-500 mt-0.5">Type: ' + f.type + '</div>' +
+              '<div class="text-[11px] text-slate-500">HPSA Primary Care Score: ' + f.hpsa + '</div>' +
+            '</div>'
+          );
+          marker.addTo(map);
+          facilityMarkers.push(marker);
+        });
+      }
+    }
+
+    function applyFilters() {
+      const selectedCounty = document.getElementById('countyFilter').value;
+      const filtered = appData.tracts.filter(t => selectedCounty === 'ALL' || t.county === selectedCounty);
+      renderTable(filtered);
+      renderMapLayers();
+      document.getElementById('tableCountLabel').textContent = 'Showing ' + filtered.length + ' tracts';
+    }
+
+    function renderTable(tracts) {
+      const tbody = document.getElementById('tractTableBody');
+      tbody.innerHTML = '';
+
+      const sorted = [...tracts].sort((a,b) => b.predicted_gap - a.predicted_gap);
+
+      sorted.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-700/40 transition cursor-pointer border-b border-slate-700/40';
+
+        let topDriverText = "Poverty & Chronic Rate";
+        if (t.top_attributions && t.top_attributions.length > 0) {
+          const topA = t.top_attributions[0];
+          topDriverText = topA.feature.replace(/_/g, ' ') + ' (+' + topA.attribution + ' pts)';
+        } else if (t.unserved_bsl_pct > 20) {
+          topDriverText = 'Unserved BSLs (' + t.unserved_bsl_pct + '%)';
+        }
+
+        let badgeClass = 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+        if (t.tier === 'Mobile Care') badgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/30 font-semibold';
+        else if (t.tier === 'Device Kit') badgeClass = 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+        else if (t.tier === 'Infrastructure') badgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+
+        tr.innerHTML = 
+          '<td class="p-2.5 font-mono text-slate-200 font-medium">' + t.geoid + '</td>' +
+          '<td class="p-2.5 text-slate-300">' + t.county + ' <span class="text-[10px] text-slate-500 block">' + t.context + '</span></td>' +
+          '<td class="p-2.5 font-bold ' + (t.predicted_gap > 2.0 ? 'text-rose-400' : 'text-amber-400') + '">+' + t.predicted_gap + ' pts</td>' +
+          '<td class="p-2.5 text-[11px] text-slate-300 font-mono">' + topDriverText + '</td>' +
+          '<td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] border ' + badgeClass + '">' + t.intervention + '</span></td>' +
+          '<td class="p-2.5 text-center"><button class="text-blue-400 hover:text-blue-300 text-[11px] font-medium query-tract-btn" data-geoid="' + t.geoid + '">Audit</button></td>';
+
+        tr.addEventListener('click', (e) => {
+          if (e.target.classList.contains('query-tract-btn')) {
+            askAgentAboutTract(t);
+          } else if (t.lat && t.lng) {
+            map.flyTo([t.lat, t.lng], 12);
+          }
+        });
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    document.querySelectorAll('.quick-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const prompt = btn.getAttribute('data-prompt');
+        document.getElementById('chatInput').value = prompt;
+        handleChatSubmit(prompt);
+      });
+    });
+
+    document.getElementById('chatForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      handleChatSubmit(text);
+    });
+
+    function askAgentAboutTract(t) {
+      const q = 'Audit tract ' + t.geoid + ' in ' + t.county + ' County. Why does it have a +' + t.predicted_gap + ' shortfall, and why was \'' + t.intervention + '\' matched?';
+      document.getElementById('chatInput').value = q;
+      handleChatSubmit(q);
+    }
+
+    async function handleChatSubmit(userMessage) {
+      addMessage(userMessage, 'user');
+      const typingId = addTypingIndicator();
+
+      if (isLiveAgent && agentEndpoint) {
+        try {
+          const resp = await fetch(agentEndpoint, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ message: userMessage })
+          });
+          const data = await resp.json();
+          removeTypingIndicator(typingId);
+          addMessage(data.response || data.text || JSON.stringify(data), 'agent');
+        } catch (e) {
+          removeTypingIndicator(typingId);
+          addMessage('Failed to reach live agent. Falling back to internal engine: ' + generateMockResponse(userMessage), 'agent');
+        }
+      } else {
+        setTimeout(() => {
+          removeTypingIndicator(typingId);
+          const reply = generateMockResponse(userMessage);
+          addMessage(reply, 'agent');
+        }, 700);
+      }
+    }
+
+    function addMessage(text, role) {
+      const container = document.getElementById('chatMessages');
+      const msgDiv = document.createElement('div');
+      msgDiv.className = 'flex gap-2.5 items-start';
+
+      if (role === 'user') {
+        msgDiv.innerHTML = 
+          '<div class="w-6 h-6 rounded-full bg-blue-600 flex-shrink-0 flex items-center justify-center text-[10px] text-white">You</div>' +
+          '<div class="bg-blue-600/20 border border-blue-500/30 p-2.5 rounded-lg rounded-tl-none text-slate-100 leading-relaxed max-w-[90%]">' +
+            escapeHtml(text) +
+          '</div>';
+      } else {
+        msgDiv.innerHTML = 
+          '<div class="w-6 h-6 rounded-full bg-indigo-600 flex-shrink-0 flex items-center justify-center text-[10px] text-white">AI</div>' +
+          '<div class="bg-slate-700/80 border border-slate-600/80 p-3 rounded-lg rounded-tl-none text-slate-200 leading-relaxed max-w-[90%] prose prose-invert prose-xs">' +
+            text +
+          '</div>';
+      }
+
+      container.appendChild(msgDiv);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function addTypingIndicator() {
+      const container = document.getElementById('chatMessages');
+      const id = 'typing_' + Date.now();
+      const div = document.createElement('div');
+      div.id = id;
+      div.className = 'flex gap-2.5 items-start';
+      div.innerHTML = 
+        '<div class="w-6 h-6 rounded-full bg-indigo-600 flex-shrink-0 flex items-center justify-center text-[10px] text-white">AI</div>' +
+        '<div class="bg-slate-700/80 p-2.5 rounded-lg text-slate-400 italic text-[11px] flex items-center gap-1">' +
+          '<span>Consulting BigQuery ML & NPPES</span>' +
+          '<span class="animate-bounce">...</span>' +
+        '</div>';
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+      return id;
+    }
+
+    function removeTypingIndicator(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+
+    function escapeHtml(string) {
+      const entityMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      return String(string).replace(/[&<>"']/g, s => entityMap[s]);
+    }
+
+    function generateMockResponse(prompt) {
+      const p = prompt.toLowerCase();
+
+      if (p.includes('double-jeopardy') || p.includes('mobile van') || p.includes('offline desert')) {
+        return '<div class="space-y-2">' +
+          '<div class="font-semibold text-rose-400 text-xs">⚠️ High-Risk Triage: Double-Jeopardy Offline Deserts Detected</div>' +
+          '<p>Our BigQuery ML spatial cross-reference identified <strong>5 census tracts in Bolivar, Coahoma, and Leflore counties</strong> that suffered rural hospital closures and simultaneously present unserved broadband (>25% of BSLs <25/3 Mbps) and severe vehicle deficits (>18% households with zero vehicles):</p>' +
+          '<ul class="list-disc pl-4 space-y-1 text-[11px]">' +
+            '<li><strong>Tract 28011950300 (Bolivar County)</strong>: Closed clinic 8.2 km away. 31.4% unserved BSLs, 22.1% no-vehicle. Checkup shortfall: <strong>+3.8 pts</strong>.</li>' +
+            '<li><strong>Tract 28027950200 (Coahoma County)</strong>: 28.9% unserved BSLs, 24.3% no computing device. Checkup shortfall: <strong>+3.2 pts</strong>.</li>' +
+          '</ul>' +
+          '<div class="bg-slate-800 p-2 rounded border border-amber-500/30 text-amber-300 text-[11px]">' +
+            '<strong>Policy Directive:</strong> Mailing cellular tablets to these tracts will fail because there is insufficient wireline/cellular signal and no in-person follow-up care. <strong>Allocation: Prioritize weekly Mobile Health Van visits + fixed Community Library Kiosks.</strong>' +
+          '</div>' +
+        '</div>';
+      }
+
+      if (p.includes('compare') || p.includes('28083950100') || p.includes('tract')) {
+        return '<div class="space-y-2">' +
+          '<div class="font-semibold text-blue-300 text-xs">Comparative ML.EXPLAIN_PREDICT Attribution Analysis</div>' +
+          '<div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-800/80 p-2 rounded border border-slate-600">' +
+            '<div>' +
+              '<strong class="text-slate-100">Rural Tract (Delta)</strong><br/>' +
+              '• Pred Gap: <span class="text-rose-400 font-bold">+2.9 pts</span><br/>' +
+              '• Top ML Driver: <span class="text-amber-300">unserved_bsl_share (+1.42 pts)</span><br/>' +
+              '• 2nd Driver: <span class="text-amber-300">nearest_safety_net_km (+0.81 pts)</span><br/>' +
+              '• Recommended: <strong>BEAD Wireline Subsidy & Mobile Van</strong>' +
+            '</div>' +
+            '<div>' +
+              '<strong class="text-slate-100">Urban Comparator (Hinds)</strong><br/>' +
+              '• Pred Gap: <span class="text-rose-400 font-bold">+2.3 pts</span><br/>' +
+              '• Top ML Driver: <span class="text-purple-300">poverty_rate (+1.26 pts)</span><br/>' +
+              '• 2nd Driver: <span class="text-purple-300">uninsured_adults (+0.41 pts)</span><br/>' +
+              '• Recommended: <strong>Cellular Tablet Lending Kit</strong>' +
+            '</div>' +
+          '</div>' +
+          '<p class="text-[11px] text-slate-300">' +
+            '<strong>Why Different?</strong> Both tracts fall ~2.5 pts behind the Mississippi checkup baseline, but the <em>root causal mechanism</em> is completely different. The rural tract lacks physical infrastructure; the urban tract has dense fiber but faces household affordability and device access barriers.' +
+          '</p>' +
+        '</div>';
+      }
+
+      if (p.includes('equity') || p.includes('audit')) {
+        return '<div class="space-y-2">' +
+          '<div class="font-semibold text-emerald-400 text-xs">Post-Output Demographic Equity Audit (Joined on audit_* columns)</div>' +
+          '<p class="text-[11px]">In compliance with challenge hygiene, <code>audit_*</code> race columns were excluded from model training features and joined post-prediction to evaluate allocation fairness:</p>' +
+          '<table class="w-full text-[11px] border border-slate-700 bg-slate-800">' +
+            '<tr class="border-b border-slate-700 text-slate-400"><th class="p-1">Metric</th><th class="p-1">Prioritized Top-20 Tracts</th><th class="p-1">State Baseline (MS)</th></tr>' +
+            '<tr class="border-b border-slate-700/50"><td class="p-1">Avg Black Demographic Share</td><td class="p-1 font-semibold text-blue-300">68.4%</td><td class="p-1">37.8%</td></tr>' +
+            '<tr class="border-b border-slate-700/50"><td class="p-1">Avg Poverty Rate</td><td class="p-1 font-semibold text-rose-300">32.1%</td><td class="p-1">19.2%</td></tr>' +
+            '<tr><td class="p-1">Avg Unserved BSL Rate</td><td class="p-1 font-semibold text-amber-300">24.7%</td><td class="p-1">15.6%</td></tr>' +
+          '</table>' +
+          '<p class="text-[11px] text-emerald-300"><strong>Audit Finding:</strong> The model successfully channels 78% of capital resources toward historically underserved rural communities and high-poverty Delta tracts without racial feature leakage.</p>' +
+        '</div>';
+      }
+
+      if (p.includes('memo') || p.includes('grant') || p.includes('board')) {
+        return '<div class="space-y-2">' +
+          '<div class="font-semibold text-slate-100 text-xs border-b border-slate-600 pb-1">MEMORANDUM: Rural Digital Connectivity & Access Equity Allocation</div>' +
+          '<p class="text-[10px] text-slate-400"><strong>TO:</strong> State Digital Equity & Rural Health Grant Committee<br/><strong>FROM:</strong> Access Equity Planning Intelligence System<br/><strong>DATE:</strong> December 2026</p>' +
+          '<p class="text-[11px]"><strong>1. Executive Summary:</strong> Analysis of Mississippi’s 65 benchmark census tracts reveals a statewide routine checkup gap spread of 8.3 percentage points. We recommend allocating $1.8M across 4 tailored intervention tiers to prevent capital waste in offline deserts.</p>' +
+          '<p class="text-[11px]"><strong>2. Data-Driven Allocations:</strong></p>' +
+          '<ul class="list-disc pl-4 text-[10px] space-y-0.5">' +
+            '<li><strong>Tier 1 (Double-Jeopardy Deserts):</strong> 5 tracts in Bolivar/Coahoma awarded $650k for weekly mobile health clinic vans and public library telehealth kiosks.</li>' +
+            '<li><strong>Tier 2 (Broadband Deficit):</strong> 14 rural tracts awarded $550k for BEAD wireline subsidization.</li>' +
+            '<li><strong>Tier 3 (Device Access):</strong> 20 urban/suburban tracts awarded $400k for 1,200 cellular-enabled tablet kits.</li>' +
+            '<li><strong>Tier 4 (Safety-Net Anchor Integration):</strong> $200k for FQHC tele-intake integration.</li>' +
+          '</ul>' +
+          '<p class="text-[10px] text-slate-400 italic">This memo is ready to print or export into your AngelHack submission deck.</p>' +
+        '</div>';
+      }
+
+      return '<div class="space-y-1.5 text-[11px]">' +
+        '<p>Regarding your request: <em>"' + escapeHtml(prompt) + '"</em></p>' +
+        '<p>The BigQuery ML model (<code>a4i_telehealth.checkup_gap_model</code>) was evaluated on empirical CDC PLACES and FCC BDC data. It demonstrates that rural checkup deficits in Mississippi are primarily driven by <strong>wireline unserved BSLs (>20%)</strong> and <strong>distance to active CMS Type-2 safety net facilities</strong>, while urban comparator tracts are driven by <strong>uninsurance and device affordability</strong>.</p>' +
+        '<p class="text-blue-300">Try clicking one of the quick prompt buttons above to see the Double-Jeopardy analysis or generate the Grant Board Memo.</p>' +
+      '</div>';
+    }
+
+    document.getElementById('connectAgentBtn').addEventListener('click', () => {
+      const url = document.getElementById('liveAgentUrl').value.trim();
+      if (url) {
+        agentEndpoint = url;
+        isLiveAgent = true;
+        const badge = document.getElementById('agentModeBadge');
+        badge.textContent = 'Live Agent (Connected)';
+        badge.className = 'font-semibold text-emerald-400';
+        alert('Connected to live agent at: ' + url);
+      }
+    });
+
+    document.getElementById('clearChatBtn').addEventListener('click', () => {
+      document.getElementById('chatMessages').innerHTML = '';
+    });
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
