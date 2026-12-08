@@ -43,7 +43,7 @@ In addition to the web workspace (`/` and `/agent`), we implemented **native iOS
 
 ### Mobile App Demos & Recordings
 
-- **iOS Simulator Showcase Video (`.mp4`):** [Watch `docs/recording/ios-simulator-showcase.mp4`](docs/recording/ios-simulator-showcase.mp4)
+- **iOS Simulator Showcase Video (`.mp4`):** [Watch `docs/recording/ios-simulator-showcase.mp4`](docs/recording/ios-simulator-showcase.mp4) — includes MapKit choropleth exploration, tract inspection, Budget & Equity planner, and live **Telehealth Agent (`ADK + MCP`)** chat interaction.
 - **Android Simulator Showcase (`.gif`):** [View `docs/recording/android-simulator-showcase.gif`](docs/recording/android-simulator-showcase.gif)
 - **Feature Screenshot & Demo Guide:** [`docs/screenshots.md`](docs/screenshots.md)
 
