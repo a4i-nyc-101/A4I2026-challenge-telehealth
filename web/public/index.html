@@ -170,15 +170,93 @@
         <div class="map-floating-note" id="map-filter-badge">Showing all tracts</div>
       </section>
 
-      <!-- Right Tract Inspector Panel -->
+      <!-- Right Panel: Dual-Tab (Tract Inspector & Policy Assistant) -->
       <aside class="panel inspector-panel" id="inspector-panel">
-        <div class="inspector-empty" id="inspector-empty">
-          <div class="empty-icon" aria-hidden="true">⌖</div>
-          <h3>Select a Census Tract</h3>
-          <p>Click any census tract polygon on the map or a row in the table below to inspect its checkup gap, barrier breakdown, spatial clinic proximity, and recommended intervention.</p>
-          <div class="tier-summary-list" id="tier-summary-list"></div>
+        <div class="panel-tab-bar">
+          <button class="panel-tab-btn active" id="btn-tab-inspector" data-panel="inspector">
+            <span>Tract Details</span>
+          </button>
+          <button class="panel-tab-btn" id="btn-tab-assistant" data-panel="assistant">
+            <span class="assistant-indicator"></span>
+            <span>Policy Assistant</span>
+          </button>
         </div>
-        <div class="inspector-content hidden" id="inspector-content"></div>
+
+        <!-- Tab View 1: Tract Inspector -->
+        <div class="panel-tab-content active" id="pane-inspector">
+          <div class="inspector-empty" id="inspector-empty">
+            <div class="empty-icon" aria-hidden="true">⌖</div>
+            <h3>Select a Census Tract</h3>
+            <p>Click any census tract polygon on the map or a row in the table below to inspect its checkup gap, barrier breakdown, spatial clinic proximity, and recommended intervention.</p>
+            <div class="tier-summary-list" id="tier-summary-list"></div>
+          </div>
+          <div class="inspector-content hidden" id="inspector-content"></div>
+        </div>
+
+        <!-- Tab View 2: Policy Assistant & Chat -->
+        <div class="panel-tab-content" id="pane-assistant">
+          <div class="assistant-container">
+            <div class="assistant-header-box">
+              <div class="assistant-title-row">
+                <span class="assistant-avatar">AI</span>
+                <div>
+                  <h3 class="assistant-title">Rural Telehealth Policy Advisor</h3>
+                  <p class="assistant-subtitle">Grounded in BigQuery ML &amp; CDC PLACES</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Action Prompts for Judges & Analysts -->
+            <div class="quick-prompts-wrap">
+              <span class="quick-prompts-label">Quick Scenarios:</span>
+              <div class="quick-prompts-grid">
+                <button class="quick-chip" data-prompt="Which census tracts represent double-jeopardy offline deserts where video visits will fail?">
+                  🚑 Double-Jeopardy Deserts
+                </button>
+                <button class="quick-chip" data-prompt="Compare rural vs urban high-gap tracts. Why do they receive different interventions?">
+                  🔍 Compare Tract Drivers
+                </button>
+                <button class="quick-chip" data-prompt="Run an equity audit on prioritized tracts across audit_* demographic columns.">
+                  ⚖️ Equity Audit
+                </button>
+                <button class="quick-chip" data-prompt="Draft a 2-page grant allocation memo for the state board.">
+                  📝 Board Grant Memo
+                </button>
+              </div>
+            </div>
+
+            <!-- Chat Message Stream -->
+            <div class="chat-thread" id="chat-thread">
+              <div class="chat-msg chat-msg-bot">
+                <div class="chat-avatar">AI</div>
+                <div class="chat-bubble">
+                  Hello! I am your <strong>Rural Health &amp; Digital Connectivity Planning Assistant</strong>.
+                  <br/><br/>
+                  I evaluate tract checkup gaps, detect offline deserts near closed facilities, and explain intervention allocations using BigQuery <code>ML.EXPLAIN_PREDICT</code>.
+                  <br/><br/>
+                  Click any tract on the map or pick a scenario above to get started.
+                </div>
+              </div>
+            </div>
+
+            <!-- Chat Input Form -->
+            <form class="chat-form" id="chat-form">
+              <input 
+                type="text" 
+                id="chat-input" 
+                class="chat-input-field" 
+                placeholder="Ask about tract barriers, broadband, or interventions…" 
+                autocomplete="off"
+              />
+              <button type="submit" class="chat-submit-btn" id="chat-submit-btn" aria-label="Send message">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+              </button>
+            </form>
+          </div>
+        </div>
       </aside>
     </main>
 

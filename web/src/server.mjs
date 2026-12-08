@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import { CONFIG, STATE_CATALOG, datasetNameForState, validateStateCode } from './config.mjs';
 import { listDatasets } from './bigquery.mjs';
 import { fetchStateOverview } from './queries.mjs';
+import { generateAssistantResponse } from './assistant.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -215,6 +216,25 @@ const server = http.createServer(async (req, res) => {
         expiresAt: Date.now() + CONFIG.cacheTtlMs,
       });
       return sendJson(req, res, 200, data, { 'X-Cache': 'MISS' });
+    }
+
+    // Policy Assistant conversational endpoint
+    if (pathname === '/api/chat' && req.method === 'POST') {
+      let bodyStr = '';
+      for await (const chunk of req) {
+        bodyStr += chunk;
+      }
+      try {
+        const payload = JSON.parse(bodyStr || '{}');
+        const replyHtml = generateAssistantResponse({
+          prompt: payload.prompt || payload.message || '',
+          stateCode: payload.stateCode || CONFIG.defaultState,
+          selectedTract: payload.selectedTract || null,
+        });
+        return sendJson(req, res, 200, { response: replyHtml, ok: true });
+      } catch (err) {
+        return sendJson(req, res, 400, { error: 'Invalid JSON request payload' });
+      }
     }
 
     if (pathname.startsWith('/api/')) {
