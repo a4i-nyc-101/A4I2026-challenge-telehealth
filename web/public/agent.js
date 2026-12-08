@@ -50,15 +50,12 @@ const TIER_STYLES = {
   },
 };
 
-const STORAGE_KEY_AGENT_URL = 'a4i_live_agent_url';
-
 const appState = {
   availableStates: [],
   currentStateCode: null,
   data: null,
   selectedGeoid: null,
   isLiveAgent: false,
-  agentEndpoint: '',
   lastMemoMarkdown: '',
   activeLowerTab: 'tracts',
   budgetUsd: 1800000,
@@ -103,7 +100,6 @@ const el = {
   refreshBtn: document.getElementById('refreshBtn'),
   bqmlStatusDot: document.getElementById('bqmlStatusDot'),
   bqmlStatusText: document.getElementById('bqmlStatusText'),
-  agentModeBadge: document.getElementById('agentModeBadge'),
   statTracts: document.getElementById('statTracts'),
   statTractsSub: document.getElementById('statTractsSub'),
   statGap: document.getElementById('statGap'),
@@ -164,10 +160,6 @@ const el = {
   quickCompare: document.getElementById('quickCompare'),
   quickEquity: document.getElementById('quickEquity'),
   quickMemo: document.getElementById('quickMemo'),
-  liveAgentUrl: document.getElementById('liveAgentUrl'),
-  connectAgentBtn: document.getElementById('connectAgentBtn'),
-  disconnectAgentBtn: document.getElementById('disconnectAgentBtn'),
-  agentEndpointHint: document.getElementById('agentEndpointHint'),
 };
 
 function escapeHtml(value) {
@@ -624,7 +616,9 @@ function renderKpis() {
 
   el.statePilotBadge.textContent = `${meta.name || meta.code} (${meta.code})`;
   el.headerSubtitle.textContent = meta.focusArea || 'Internal Decision Console • State Rural Health & Broadband Office';
-  el.chatGroundingSub.textContent = `Grounded in ${meta.dataset} • BigQuery ML + NPPES + PLACES`;
+  el.chatGroundingSub.textContent = appState.isLiveAgent
+    ? `Live ADK + MCP • ${meta.dataset} • BigQuery ML`
+    : `Grounded in ${meta.dataset} • BigQuery ML + NPPES + PLACES`;
 
   if (el.statTracts) el.statTracts.textContent = summary.totalTracts;
   if (el.statTractsSub) el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
@@ -1359,63 +1353,13 @@ async function generateGroundedResponse(prompt) {
     </div>`;
 }
 
-function extractExternalReply(payload) {
-  if (!payload) return '';
-  if (typeof payload === 'string') return payload;
-  if (typeof payload.response === 'string') return payload.response;
-  if (typeof payload.text === 'string') return payload.text;
-  if (typeof payload.reply === 'string') return payload.reply;
-  if (typeof payload.answer === 'string') return payload.answer;
-  if (typeof payload.output === 'string') return payload.output;
-  if (Array.isArray(payload) && payload.length) {
-    // Support Google ADK /run event list format
-    const parts = [];
-    for (const ev of payload) {
-      const contentParts = ev?.content?.parts || [];
-      for (const part of contentParts) {
-        if (part?.text) parts.push(part.text);
-      }
-    }
-    if (parts.length) return parts.join('\n\n');
-  }
-  return JSON.stringify(payload, null, 2);
-}
-
 async function handleChatSubmit(userMessage) {
   addMessage(userMessage, 'user');
   const typingId = addTypingIndicator();
 
-  if (appState.isLiveAgent && appState.agentEndpoint) {
-    try {
-      const resp = await fetch(appState.agentEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          stateCode: appState.currentStateCode,
-          dataset: appState.data?.meta?.dataset || '',
-          selectedGeoid: appState.selectedGeoid,
-          countyFilter: el.countyFilter.value,
-        }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const payload = await resp.json();
-      removeTypingIndicator(typingId);
-      const reply = extractExternalReply(payload);
-      addMessage(`<div class="whitespace-pre-wrap">${escapeHtml(reply)}</div>`, 'agent');
-      return;
-    } catch (err) {
-      const fallbackHtml = await generateGroundedResponse(userMessage);
-      removeTypingIndicator(typingId);
-      addMessage(
-        `<div class="text-[10.5px] text-amber-300 bg-amber-950/50 border border-amber-500/30 px-2 py-1 rounded mb-2">Live endpoint unreachable (${escapeHtml(err.message)}). Answered via built-in BigQuery ML engine:</div>${fallbackHtml}`,
-        'agent'
-      );
-      return;
-    }
-  }
-
-  // Default: call unified live BigQuery-grounded /api/chat backend (falls back locally if unreachable)
+  // Route chat through the same-origin /api/chat backend, which proxies server-side
+  // to the configured ADK + MCP agent (avoiding browser CORS and handling ADK session
+  // bootstrap + /run) and falls back cleanly to the BigQuery-grounded engine.
   try {
     const activeTract = appState.selectedGeoid
       ? appState.data?.tracts?.find((t) => t.census_tract_geoid === appState.selectedGeoid) || null
@@ -1453,37 +1397,6 @@ async function handleChatSubmit(userMessage) {
     const replyHtml = await generateGroundedResponse(userMessage);
     removeTypingIndicator(typingId);
     addMessage(replyHtml, 'agent');
-  }
-}
-
-function setLiveAgentMode(url, { persist = true } = {}) {
-  const cleanUrl = String(url || '').trim();
-  if (cleanUrl) {
-    appState.agentEndpoint = cleanUrl;
-    appState.isLiveAgent = true;
-    if (el.liveAgentUrl) el.liveAgentUrl.value = cleanUrl;
-    if (el.agentModeBadge) {
-      el.agentModeBadge.textContent = 'Live Agent (Connected)';
-      el.agentModeBadge.className = 'font-semibold text-emerald-400';
-    }
-    el.disconnectAgentBtn?.classList.remove('hidden');
-    if (el.agentEndpointHint) {
-      el.agentEndpointHint.textContent = `Routing chat requests to ${cleanUrl} (automatic fallback to BigQuery ML engine on network error).`;
-    }
-    if (persist) localStorage.setItem(STORAGE_KEY_AGENT_URL, cleanUrl);
-  } else {
-    appState.agentEndpoint = '';
-    appState.isLiveAgent = false;
-    if (el.agentModeBadge) {
-      el.agentModeBadge.textContent = 'BigQuery Grounded (Swap-Ready)';
-      el.agentModeBadge.className = 'font-semibold text-amber-300';
-    }
-    el.disconnectAgentBtn?.classList.add('hidden');
-    if (el.agentEndpointHint) {
-      el.agentEndpointHint.textContent =
-        'Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.';
-    }
-    if (persist) localStorage.removeItem(STORAGE_KEY_AGENT_URL);
   }
 }
 
@@ -1555,11 +1468,8 @@ async function bootstrap() {
       )
       .join('');
 
-    // Pre-populate live agent URL if saved in localStorage or configured via AGENT_API_URL
-    const savedUrl = localStorage.getItem(STORAGE_KEY_AGENT_URL) || cfg.agentApiUrl || '';
-    if (savedUrl) {
-      setLiveAgentMode(savedUrl, { persist: false });
-    }
+    // Server-side /api/chat proxies to AGENT_API_URL when configured (no browser-direct CORS fetch)
+    appState.isLiveAgent = Boolean(cfg.agentApiUrl);
 
     const urlState = new URLSearchParams(window.location.search).get('state')?.toUpperCase();
     const initial = appState.availableStates.some((s) => s.code === urlState)
@@ -1702,18 +1612,6 @@ document.addEventListener('click', async (e) => {
       // Clipboard API unavailable
     }
   }
-});
-
-el.connectAgentBtn?.addEventListener('click', () => {
-  const url = el.liveAgentUrl?.value?.trim();
-  if (url) {
-    setLiveAgentMode(url, { persist: true });
-  }
-});
-
-el.disconnectAgentBtn?.addEventListener('click', () => {
-  if (el.liveAgentUrl) el.liveAgentUrl.value = '';
-  setLiveAgentMode('', { persist: true });
 });
 
 window.addEventListener('DOMContentLoaded', bootstrap);

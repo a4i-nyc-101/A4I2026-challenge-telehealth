@@ -225,6 +225,11 @@ describe('Mobile-ready Cloud Run API', () => {
     const agentJsRes = await fetch(`${baseUrl}/agent.js`);
     assert.equal(agentJsRes.status, 200);
     assert.match(agentJsRes.headers.get('content-type') || '', /javascript/);
+    const agentJs = await agentJsRes.text();
+    // Chat must always route through same-origin /api/chat proxy (never browser-direct fetch to AGENT_API_URL)
+    assert.match(agentJs, /fetch\(['"]\/api\/chat['"]/);
+    assert.doesNotMatch(agentJs, /fetch\(appState\.agentEndpoint/);
+    assert.doesNotMatch(agentJs, /Live endpoint unreachable/);
   });
 
   it('serves live BigQuery-grounded policy responses via POST /api/v1/chat', async () => {
