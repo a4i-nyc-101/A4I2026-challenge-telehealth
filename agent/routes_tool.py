@@ -57,6 +57,7 @@ class FacilityDriveComparison:
     transit_severity: str
     recommended_transit_support: str
     rationale: str
+    is_stub: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -84,6 +85,35 @@ def calculate_haversine_distance_km(
 
 
 # ---------------------------------------------------------------------------
+# Environment Helper
+# ---------------------------------------------------------------------------
+
+def _load_dotenv_fallback() -> None:
+    """Loads key=value pairs from repo root or agent .env if not already in os.environ."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, ".env"),
+        os.path.join(os.path.dirname(here), ".env"),
+    ]
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, _, val = line.partition("=")
+                    key = key.strip()
+                    val = val.strip().strip('"').strip("'")
+                    if key and val and key not in os.environ:
+                        os.environ[key] = val
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------------------
 # Routes API Client
 # ---------------------------------------------------------------------------
 
@@ -93,6 +123,7 @@ class GoogleMapsRoutesClient:
     ROUTES_ENDPOINT = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
     def __init__(self, api_key: Optional[str] = None, force_stub: bool = False):
+        _load_dotenv_fallback()
         self.api_key = api_key or os.getenv("GOOGLE_MAPS_API_KEY") or os.getenv("MAPS_API_KEY")
         self.force_stub = force_stub
 
@@ -282,6 +313,7 @@ def evaluate_healthcare_transit_access(
         transit_severity=severity,
         recommended_transit_support=support,
         rationale=rationale,
+        is_stub=metrics.is_stub,
     )
 
 

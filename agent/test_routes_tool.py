@@ -25,10 +25,12 @@ def test_routes_tool():
         tract_geoid="28133950100",
         destination_name="Bolivar County Regional Health Center",
         no_vehicle_share=0.18,
-        force_stub=True,
+        force_stub=False,
     )
     
     data = json.loads(res_json)
+    mode_label = "STUB (offline fallback)" if data.get("is_stub") else "LIVE (Google Maps Routes API)"
+    print(f"Execution Mode:             {mode_label}")
     print("\n--- Route & Drive Time Access Analysis ---")
     print(f"Tract GEOID:                {data['tract_geoid']}")
     print(f"Destination:                {data['destination_name']}")
