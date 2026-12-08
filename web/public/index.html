@@ -170,6 +170,27 @@
           </button>
         </div>
 
+        <div class="panel-section route-tool-section">
+          <h2 class="section-title">Route &amp; Distance Tool (A ↔ B)</h2>
+          <p class="route-tool-hint">Enable Route Mode and click any two map objects (tract, clinic, or closure) to compare straight-line vs. real road drive time.</p>
+          <div class="route-tool-actions">
+            <button id="route-mode-btn" class="btn-secondary" type="button">Pick A &amp; B</button>
+            <button id="route-swap-btn" class="btn-secondary" type="button" title="Swap origin and destination" disabled>Swap</button>
+            <button id="route-clear-btn" class="btn-secondary" type="button" disabled>Clear</button>
+          </div>
+          <div class="route-endpoints" id="route-endpoints">
+            <div class="route-point-row">
+              <span class="route-badge route-badge-a">A</span>
+              <span class="route-point-label" id="route-point-a-label">Click 1st object on map…</span>
+            </div>
+            <div class="route-point-row">
+              <span class="route-badge route-badge-b">B</span>
+              <span class="route-point-label" id="route-point-b-label">Click 2nd object on map…</span>
+            </div>
+          </div>
+          <div id="route-result-box" class="route-result-box hidden"></div>
+        </div>
+
         <div class="panel-section provenance-box">
           <h2 class="section-title">Data Provenance Honesty</h2>
           <ul class="provenance-list">

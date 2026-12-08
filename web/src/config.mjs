@@ -1,3 +1,83 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const SECRET_RESOURCE = 'projects/454428528115/secrets/GOOGLE_MAPS_API_KEY/versions/latest';
+
+/**
+ * Fetch secret directly from Google Cloud Secret Manager via gcloud CLI.
+ */
+function fetchSecretFromGcloud() {
+  const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
+  for (const bin of candidates) {
+    // 1. Check if a dedicated Maps JS key named a4i-telehealth-viz-maps-js exists in the project
+    try {
+      const proj = process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026';
+      const keyName = execFileSync(
+        bin,
+        ['services', 'api-keys', 'list', `--project=${proj}`, '--filter=displayName=a4i-telehealth-viz-maps-js', '--format=value(name)', '--quiet'],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+      ).trim().split('\n')[0];
+      if (keyName) {
+        const keyString = execFileSync(
+          bin,
+          ['services', 'api-keys', 'get-key-string', keyName, `--project=${proj}`, '--format=value(keyString)', '--quiet'],
+          { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+        ).trim();
+        if (keyString) return keyString;
+      }
+    } catch {
+      // fallback to secret manager
+    }
+
+    // 2. Fallback to Secret Manager
+    try {
+      const out = execFileSync(
+        bin,
+        ['secrets', 'versions', 'access', 'latest', '--secret=GOOGLE_MAPS_API_KEY', '--project=454428528115', '--quiet'],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      const key = out.trim();
+      if (key) return key;
+    } catch {
+      // ignore and try next candidate or fallback
+    }
+  }
+  return '';
+}
+
+/**
+ * Auto-load .env from web/ or repo root into process.env if present.
+ */
+function loadDotEnvFallback() {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, '../.env'),
+    path.resolve(here, '../../.env'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        const text = fs.readFileSync(p, 'utf8');
+        for (const line of text.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+          const [key, ...rest] = trimmed.split('=');
+          const val = rest.join('=').trim().replace(/^["']|["']$/g, '');
+          const cleanKey = key.trim();
+          if (cleanKey && !process.env[cleanKey]) {
+            process.env[cleanKey] = val;
+          }
+        }
+      } catch {
+        // ignore read error
+      }
+    }
+  }
+}
+loadDotEnvFallback();
+
 /**
  * Application and multi-state dataset registry configuration.
  *
@@ -13,7 +93,7 @@ export const CONFIG = {
   bqLocation: process.env.A4I_LOCATION || 'US',
   datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
   defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
-  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
+  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || fetchSecretFromGcloud() || '').trim(),
   agentApiUrl: (process.env.AGENT_API_URL || '').trim(),
   agentAppName: (process.env.AGENT_APP_NAME || 'agent').trim(),
   // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").

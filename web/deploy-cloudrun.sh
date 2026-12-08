@@ -39,10 +39,9 @@ if [[ -z "${GOOGLE_MAPS_API_KEY:-}" ]]; then
   fi
 fi
 
+MAPS_SECRET="${GOOGLE_MAPS_API_KEY_SECRET:-projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest}"
+
 ENV_VARS="GCP_PROJECT=${PROJECT_ID},DEFAULT_STATE=${DEFAULT_STATE},A4I_DATASET_PREFIX=${DATASET_PREFIX},A4I_LOCATION=US"
-if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]]; then
-  ENV_VARS="${ENV_VARS},GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}"
-fi
 if [[ -n "${ENABLED_STATES}" ]]; then
   ENV_VARS="${ENV_VARS},ENABLED_STATES=${ENABLED_STATES}"
 fi
@@ -64,4 +63,5 @@ fi
   --cpu=1 \
   --min-instances=0 \
   --max-instances=5 \
-  --set-env-vars="${ENV_VARS}"
+  --set-env-vars="${ENV_VARS}" \
+  --set-secrets="GOOGLE_MAPS_API_KEY=${MAPS_SECRET}"
