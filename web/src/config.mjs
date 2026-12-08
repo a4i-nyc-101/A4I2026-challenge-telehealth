@@ -126,6 +126,7 @@ export const CONFIG = {
     ''
   ).trim(),
   agentApiUrl: (process.env.AGENT_API_URL || '').trim(),
+  agentAppName: (process.env.AGENT_APP_NAME || 'agent').trim(),
   // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").
   // When empty, all discovered `a4i_telehealth_<xx>` datasets in BigQuery are available.
   enabledStates: (process.env.ENABLED_STATES || '')

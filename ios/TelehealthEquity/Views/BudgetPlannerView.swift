@@ -15,6 +15,7 @@ struct BudgetPlannerView: View {
                     if let audit = viewModel.overview?.equityAudit {
                         equityAuditCard(audit)
                     }
+                    equityAgentCard
                 }
                 .padding()
             }
@@ -166,5 +167,75 @@ struct BudgetPlannerView: View {
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(.red)
         }
+    }
+
+    private var equityAgentCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Budget & Equity Agent")
+                    .font(.headline)
+                Spacer()
+                if let src = viewModel.agentSource {
+                    Text(src == "adk-mcp" ? "ADK + MCP" : "BQ Grounded")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    quickPromptButton("Double-Jeopardy") {
+                        await viewModel.askAgent(prompt: "Which tracts are double-jeopardy offline deserts?")
+                    }
+                    quickPromptButton("Equity Audit") {
+                        await viewModel.askAgent(prompt: "Run post-output Equity Audit on audit_* demographic shares.")
+                    }
+                    quickPromptButton("Board Memo") {
+                        await viewModel.askAgent(prompt: "Draft a $\(Int(viewModel.budgetUsd)) grant allocation memo.")
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                TextField("Ask about budget, tracts, or equity…", text: $viewModel.agentPrompt)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                Button {
+                    Task { await viewModel.askAgent() }
+                } label: {
+                    if viewModel.isAskingAgent {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(viewModel.isAskingAgent || viewModel.agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let reply = viewModel.agentReply {
+                Text(reply)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func quickPromptButton(_ title: String, action: @escaping () async -> Void) -> some View {
+        Button(title) {
+            Task { await action() }
+        }
+        .font(.caption2.weight(.semibold))
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }

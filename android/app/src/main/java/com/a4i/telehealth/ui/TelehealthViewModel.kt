@@ -36,6 +36,9 @@ data class EquityUiState(
     val selectedTract: TractRecord? = null,
     val budgetUsd: Double = 1_800_000.0,
     val budgetRuralOnly: Boolean = false,
+    val agentReply: String? = null,
+    val agentSource: String? = null,
+    val isAskingAgent: Boolean = false,
 ) {
     val filteredTracts: List<TractRecord>
         get() {
@@ -133,6 +136,39 @@ class TelehealthViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val plan = api.allocateBudget(code, budgetUsd, ruralOnly, overview)
             _uiState.update { it.copy(allocationPlan = plan) }
+        }
+    }
+
+    fun askAgent(prompt: String) {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) return
+        val current = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAskingAgent = true) }
+            try {
+                val res = api.askEquityAgent(
+                    prompt = trimmed,
+                    stateCode = current.selectedStateCode,
+                    budgetUsd = current.budgetUsd,
+                    ruralOnly = current.budgetRuralOnly,
+                    selectedGeoid = current.selectedTract?.censusTractGeoid,
+                )
+                _uiState.update {
+                    it.copy(
+                        agentReply = res.responseText ?: res.memoMarkdown ?: res.response ?: "No response returned.",
+                        agentSource = res.agentSource,
+                        isAskingAgent = false,
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        agentReply = "Agent error: ${e.message ?: "Unable to reach server"}",
+                        agentSource = null,
+                        isAskingAgent = false,
+                    )
+                }
+            }
         }
     }
 }

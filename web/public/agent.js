@@ -70,11 +70,28 @@ const appState = {
 };
 
 let map = null;
-let geoJsonLayer = null;
+let infoWindow = null;
+let mapReady = false;
 let tractMarkers = [];
 let facilityMarkers = [];
 let closureMarkers = [];
 const markerByGeoid = new Map();
+const tractByGeoid = new Map();
+
+const DARK_GMAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#1e293b' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f172a' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#334155' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1e293b' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#475569' }] },
+  { featureType: 'road.highway', elementType: 'labels.text.fill', stylers: [{ color: '#e2e8f0' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f172a' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#64748b' }] },
+];
 
 // DOM references
 const el = {
@@ -82,7 +99,6 @@ const el = {
   statePilotBadge: document.getElementById('statePilotBadge'),
   headerSubtitle: document.getElementById('headerSubtitle'),
   navAgentLink: document.getElementById('navAgentLink'),
-  navConsoleLink: document.getElementById('navConsoleLink'),
   navExplorerLink: document.getElementById('navExplorerLink'),
   refreshBtn: document.getElementById('refreshBtn'),
   bqmlStatusDot: document.getElementById('bqmlStatusDot'),
@@ -130,6 +146,13 @@ const el = {
   allocProgressBar: document.getElementById('allocProgressBar'),
   budgetTierBreakdown: document.getElementById('budgetTierBreakdown'),
   budgetFundedBody: document.getElementById('budgetFundedBody'),
+  equityAuditGuardBadge: document.getElementById('equityAuditGuardBadge'),
+  equityAuditNote: document.getElementById('equityAuditNote'),
+  auditColBase: document.getElementById('auditColBase'),
+  auditColTop: document.getElementById('auditColTop'),
+  auditColDj: document.getElementById('auditColDj'),
+  budgetEquityAuditBody: document.getElementById('budgetEquityAuditBody'),
+  explainEquityAuditBtn: document.getElementById('explainEquityAuditBtn'),
   sendAllocationToChatBtn: document.getElementById('sendAllocationToChatBtn'),
   copyAllocationMemoBtn: document.getElementById('copyAllocationMemoBtn'),
   chatGroundingSub: document.getElementById('chatGroundingSub'),
@@ -293,12 +316,120 @@ function renderMapLegend() {
     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Near Baseline</span>`;
 }
 
-function initMap() {
-  map = L.map('map', { zoomControl: true }).setView([33.4, -90.45], 7);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-    maxZoom: 18,
-  }).addTo(map);
+function loadGoogleMapsScript(apiKey) {
+  if (window.google?.maps) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Google Maps JavaScript API script'));
+    document.head.appendChild(script);
+  });
+}
+
+function initGoogleMap() {
+  if (!window.google?.maps) return;
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 33.4, lng: -90.45 },
+    zoom: 7,
+    styles: DARK_GMAP_STYLE,
+    mapTypeControl: true,
+    mapTypeControlOptions: {
+      position: google.maps.ControlPosition.TOP_RIGHT,
+      mapTypeIds: ['roadmap', 'terrain', 'hybrid', 'satellite'],
+    },
+    streetViewControl: false,
+    fullscreenControl: true,
+  });
+
+  infoWindow = new google.maps.InfoWindow();
+
+  map.data.setStyle((feature) => {
+    const geoid = feature.getProperty('census_tract_geoid');
+    const props = tractByGeoid.get(geoid) || {};
+    const layerType = el.layerSelect.value;
+    const color = getTractColor(props, layerType);
+    const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
+    const isFunded = appState.fundedGeoids.has(geoid);
+    const isSelected = geoid && geoid === appState.selectedGeoid;
+
+    if (highlightMode && !isFunded) {
+      return {
+        strokeColor: '#475569',
+        strokeWeight: 0.8,
+        strokeOpacity: 0.35,
+        fillColor: '#1e293b',
+        fillOpacity: 0.14,
+        zIndex: 1,
+      };
+    }
+
+    return {
+      strokeColor: isSelected ? '#ffffff' : highlightMode && isFunded ? '#34d399' : color,
+      strokeWeight: isSelected ? 2.8 : highlightMode && isFunded ? 2.2 : 1.2,
+      strokeOpacity: isSelected || (highlightMode && isFunded) ? 0.98 : 0.72,
+      fillColor: color,
+      fillOpacity: isSelected ? 0.45 : highlightMode && isFunded ? 0.38 : 0.26,
+      zIndex: isSelected ? 12 : highlightMode && isFunded ? 6 : 2,
+    };
+  });
+
+  map.data.addListener('click', (event) => {
+    const geoid = event.feature.getProperty('census_tract_geoid');
+    const t = tractByGeoid.get(geoid);
+    if (!t) return;
+    appState.selectedGeoid = t.census_tract_geoid;
+    map.data.setStyle(map.data.getStyle());
+    infoWindow.setContent(buildTractPopupHtml(t));
+    infoWindow.setPosition(event.latLng);
+    infoWindow.open({ map });
+  });
+
+  mapReady = true;
+}
+
+function focusTractOnMap(tract, { openInfo = true } = {}) {
+  if (!mapReady || !map || !tract || tract.latitude == null || tract.longitude == null) return;
+  const pos = { lat: Number(tract.latitude), lng: Number(tract.longitude) };
+  appState.selectedGeoid = tract.census_tract_geoid;
+  map.panTo(pos);
+  if ((map.getZoom() || 7) < 11) {
+    map.setZoom(11);
+  }
+  if (openInfo && infoWindow) {
+    const marker = markerByGeoid.get(tract.census_tract_geoid);
+    infoWindow.setContent(buildTractPopupHtml(tract));
+    if (marker) {
+      infoWindow.open({ anchor: marker, map });
+    } else {
+      infoWindow.setPosition(pos);
+      infoWindow.open({ map });
+    }
+  }
+}
+
+function extendBoundsFromGeometry(bounds, geometry) {
+  let count = 0;
+  if (!geometry) return 0;
+  if (geometry.type === 'GeometryCollection' && Array.isArray(geometry.geometries)) {
+    for (const g of geometry.geometries) {
+      count += extendBoundsFromGeometry(bounds, g);
+    }
+    return count;
+  }
+  const walk = (coords) => {
+    if (!Array.isArray(coords) || !coords.length) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      bounds.extend({ lat: coords[1], lng: coords[0] });
+      count += 1;
+    } else {
+      for (const c of coords) walk(c);
+    }
+  };
+  if (geometry.coordinates) walk(geometry.coordinates);
+  return count;
 }
 
 function buildTractPopupHtml(t) {
@@ -332,19 +463,21 @@ function buildTractPopupHtml(t) {
 }
 
 function renderMapLayers({ fit = false } = {}) {
-  if (!map || !appState.data) return;
+  if (!mapReady || !map || !appState.data) return;
 
-  if (geoJsonLayer) {
-    map.removeLayer(geoJsonLayer);
-    geoJsonLayer = null;
-  }
-  tractMarkers.forEach((m) => map.removeLayer(m));
-  facilityMarkers.forEach((m) => map.removeLayer(m));
-  closureMarkers.forEach((m) => map.removeLayer(m));
+  // Clear previous GeoJSON features and Google Maps markers
+  map.data.forEach((f) => map.data.remove(f));
+  tractMarkers.forEach((m) => m.setMap(null));
+  facilityMarkers.forEach((m) => m.setMap(null));
+  closureMarkers.forEach((m) => m.setMap(null));
   tractMarkers = [];
   facilityMarkers = [];
   closureMarkers = [];
   markerByGeoid.clear();
+  tractByGeoid.clear();
+  for (const t of appState.data.tracts || []) {
+    tractByGeoid.set(t.census_tract_geoid, t);
+  }
 
   const selectedCounty = el.countyFilter.value;
   const layerType = el.layerSelect.value;
@@ -356,99 +489,88 @@ function renderMapLayers({ fit = false } = {}) {
   );
   const filteredGeoids = new Set(filteredTracts.map((t) => t.census_tract_geoid));
 
-  // Optional GeoJSON tract boundary layer underneath centroid markers
+  const bounds = new google.maps.LatLngBounds();
+  let boundsCount = 0;
+
+  // GeoJSON tract polygons underneath centroid markers
   if (appState.data.tractsGeoJson?.features?.length) {
     const filteredFeatures = appState.data.tractsGeoJson.features.filter((f) =>
       filteredGeoids.has(f.properties?.census_tract_geoid || f.id)
     );
     if (filteredFeatures.length) {
-      geoJsonLayer = L.geoJSON(
-        { type: 'FeatureCollection', features: filteredFeatures },
-        {
-          style: (feature) => {
-            const props = feature.properties || {};
-            const color = getTractColor(props, layerType);
-            const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
-            const isFunded = appState.fundedGeoids.has(props.census_tract_geoid);
-            if (highlightMode && !isFunded) {
-              return {
-                color: '#475569',
-                weight: 0.8,
-                opacity: 0.3,
-                fillColor: '#1e293b',
-                fillOpacity: 0.12,
-              };
-            }
-            return {
-              color: highlightMode && isFunded ? '#34d399' : color,
-              weight: highlightMode && isFunded ? 2.2 : 1.2,
-              opacity: highlightMode && isFunded ? 0.95 : 0.65,
-              fillColor: color,
-              fillOpacity: highlightMode && isFunded ? 0.36 : 0.22,
-            };
-          },
-          onEachFeature: (feature, layer) => {
-            const t = feature.properties;
-            if (!t) return;
-            layer.bindPopup(buildTractPopupHtml(t));
-            layer.on('click', () => {
-              appState.selectedGeoid = t.census_tract_geoid;
-            });
-          },
-        }
-      ).addTo(map);
+      map.data.addGeoJson({ type: 'FeatureCollection', features: filteredFeatures });
+      for (const f of filteredFeatures) {
+        boundsCount += extendBoundsFromGeometry(bounds, f.geometry);
+      }
     }
   }
 
-  const bounds = [];
-
   filteredTracts.forEach((t) => {
     if (t.latitude == null || t.longitude == null) return;
-    const latLng = [Number(t.latitude), Number(t.longitude)];
-    bounds.push(latLng);
+    const pos = { lat: Number(t.latitude), lng: Number(t.longitude) };
+    if (boundsCount === 0) {
+      bounds.extend(pos);
+    }
 
     const color = getTractColor(t, layerType);
     const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
     const isFunded = appState.fundedGeoids.has(t.census_tract_geoid);
-    const circle = L.circleMarker(latLng, {
-      radius: highlightMode ? (isFunded ? 8.5 : 4.5) : t.is_double_jeopardy ? 8 : 6.5,
-      fillColor: highlightMode && !isFunded ? '#475569' : color,
-      color: highlightMode && isFunded ? '#34d399' : t.is_double_jeopardy ? '#fef08a' : '#ffffff',
-      weight: highlightMode && isFunded ? 2.4 : t.is_double_jeopardy ? 2 : 1.2,
-      opacity: highlightMode && !isFunded ? 0.35 : 0.95,
-      fillOpacity: highlightMode && !isFunded ? 0.25 : 0.85,
+
+    const marker = new google.maps.Marker({
+      position: pos,
+      map,
+      title: `Tract ${t.census_tract_geoid} (${fmtCounty(t.county_name)})`,
+      zIndex: highlightMode && isFunded ? 18 : t.is_double_jeopardy ? 15 : 10,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: highlightMode ? (isFunded ? 8.5 : 4.5) : t.is_double_jeopardy ? 8 : 6.5,
+        fillColor: highlightMode && !isFunded ? '#475569' : color,
+        fillOpacity: highlightMode && !isFunded ? 0.28 : 0.88,
+        strokeColor: highlightMode && isFunded ? '#34d399' : t.is_double_jeopardy ? '#fef08a' : '#ffffff',
+        strokeOpacity: highlightMode && !isFunded ? 0.4 : 0.95,
+        strokeWeight: highlightMode && isFunded ? 2.4 : t.is_double_jeopardy ? 2 : 1.2,
+      },
     });
 
-    circle.bindPopup(buildTractPopupHtml(t));
-    circle.on('click', () => {
+    marker.addListener('click', () => {
       appState.selectedGeoid = t.census_tract_geoid;
+      infoWindow.setContent(buildTractPopupHtml(t));
+      infoWindow.open({ anchor: marker, map });
     });
-    circle.addTo(map);
-    tractMarkers.push(circle);
-    markerByGeoid.set(t.census_tract_geoid, circle);
+
+    tractMarkers.push(marker);
+    markerByGeoid.set(t.census_tract_geoid, marker);
   });
 
   if (showClosures && Array.isArray(appState.data.closures)) {
     appState.data.closures.forEach((c) => {
       if (selectedCounty !== 'ALL' && c.county_name !== selectedCounty) return;
       if (c.latitude == null || c.longitude == null) return;
-      const marker = L.circleMarker([Number(c.latitude), Number(c.longitude)], {
-        radius: 7.5,
-        fillColor: '#a855f7',
-        color: '#ffffff',
-        weight: 2,
-        opacity: 1,
-        fillOpacity: 0.92,
+      const marker = new google.maps.Marker({
+        position: { lat: Number(c.latitude), lng: Number(c.longitude) },
+        map,
+        title: `Closed: ${c.facility_name}`,
+        zIndex: 25,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 7.5,
+          fillColor: '#a855f7',
+          fillOpacity: 0.94,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+        },
       });
-      marker.bindPopup(`
-        <div class="text-slate-900 text-xs font-sans">
-          <span class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">10-Yr Closure</span>
-          <div class="font-bold text-sm mt-1 text-slate-900">${escapeHtml(c.facility_name)}</div>
-          <div class="text-slate-600">${escapeHtml(fmtCounty(c.county_name))} • Closed ${escapeHtml(c.closure_year)}</div>
-          <div class="text-[11px] text-slate-500 mt-1">Prior: ${escapeHtml(c.prior_facility_type || 'Rural Hospital / Clinic')}</div>
-        </div>
-      `);
-      marker.addTo(map);
+      marker.addListener('click', () => {
+        infoWindow.setContent(`
+          <div class="text-slate-900 text-xs font-sans">
+            <span class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">10-Yr Closure</span>
+            <div class="font-bold text-sm mt-1 text-slate-900">${escapeHtml(c.facility_name)}</div>
+            <div class="text-slate-600">${escapeHtml(fmtCounty(c.county_name))} • Closed ${escapeHtml(c.closure_year)}</div>
+            <div class="text-[11px] text-slate-500 mt-1">Prior: ${escapeHtml(c.prior_facility_type || 'Rural Hospital / Clinic')}</div>
+          </div>
+        `);
+        infoWindow.open({ anchor: marker, map });
+      });
       closureMarkers.push(marker);
     });
   }
@@ -458,34 +580,41 @@ function renderMapLayers({ fit = false } = {}) {
       if (selectedCounty !== 'ALL' && f.county_name !== selectedCounty) return;
       if (f.latitude == null || f.longitude == null) return;
       const isSafetyNet = Boolean(f.is_statutory_safety_net_clinic);
-      const marker = L.circleMarker([Number(f.latitude), Number(f.longitude)], {
-        radius: isSafetyNet ? 5 : 3.5,
-        fillColor: isSafetyNet ? '#3b82f6' : '#64748b',
-        color: '#ffffff',
-        weight: 1,
-        opacity: 0.9,
-        fillOpacity: isSafetyNet ? 0.85 : 0.6,
+      const marker = new google.maps.Marker({
+        position: { lat: Number(f.latitude), lng: Number(f.longitude) },
+        map,
+        title: f.facility_name,
+        zIndex: isSafetyNet ? 22 : 16,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: isSafetyNet ? 5.2 : 3.6,
+          fillColor: isSafetyNet ? '#3b82f6' : '#64748b',
+          fillOpacity: isSafetyNet ? 0.9 : 0.65,
+          strokeColor: '#ffffff',
+          strokeWeight: 1.2,
+        },
       });
-      marker.bindPopup(`
-        <div class="text-slate-900 text-xs font-sans">
-          <span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] font-bold">${isSafetyNet ? 'Safety-Net Clinic' : 'Active Provider'}</span>
-          <div class="font-bold mt-1">${escapeHtml(f.facility_name)}</div>
-          <div class="text-slate-600">${escapeHtml(fmtCounty(f.county_name))}${f.city ? ` • ${escapeHtml(f.city)}` : ''}</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">Type: ${escapeHtml(f.facility_type || 'Clinic')}</div>
-          ${f.hpsa_primary_care_score != null ? `<div class="text-[11px] text-slate-500">HPSA Primary Care Score: ${escapeHtml(f.hpsa_primary_care_score)}</div>` : ''}
-        </div>
-      `);
-      marker.addTo(map);
+      marker.addListener('click', () => {
+        infoWindow.setContent(`
+          <div class="text-slate-900 text-xs font-sans">
+            <span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] font-bold">${isSafetyNet ? 'Safety-Net Clinic' : 'Active Provider'}</span>
+            <div class="font-bold mt-1">${escapeHtml(f.facility_name)}</div>
+            <div class="text-slate-600">${escapeHtml(fmtCounty(f.county_name))}${f.city ? ` • ${escapeHtml(f.city)}` : ''}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Type: ${escapeHtml(f.facility_type || 'Clinic')}</div>
+            ${f.hpsa_primary_care_score != null ? `<div class="text-[11px] text-slate-500">HPSA Primary Care Score: ${escapeHtml(f.hpsa_primary_care_score)}</div>` : ''}
+          </div>
+        `);
+        infoWindow.open({ anchor: marker, map });
+      });
       facilityMarkers.push(marker);
     });
   }
 
-  if (fit) {
-    if (geoJsonLayer && geoJsonLayer.getBounds().isValid()) {
-      map.fitBounds(geoJsonLayer.getBounds(), { padding: [24, 24], maxZoom: 11 });
-    } else if (bounds.length) {
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-    }
+  if (fit && !bounds.isEmpty()) {
+    map.fitBounds(bounds, 28);
+    google.maps.event.addListenerOnce(map, 'idle', () => {
+      if ((map.getZoom() || 0) > 11) map.setZoom(11);
+    });
   }
 }
 
@@ -497,15 +626,15 @@ function renderKpis() {
   el.headerSubtitle.textContent = meta.focusArea || 'Internal Decision Console • State Rural Health & Broadband Office';
   el.chatGroundingSub.textContent = `Grounded in ${meta.dataset} • BigQuery ML + NPPES + PLACES`;
 
-  el.statTracts.textContent = summary.totalTracts;
-  el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
+  if (el.statTracts) el.statTracts.textContent = summary.totalTracts;
+  if (el.statTractsSub) el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
 
-  el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
-  el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
+  if (el.statGap) el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
+  if (el.statGapSub) el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
 
-  el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
-  el.statClosures.textContent = summary.closuresCount;
-  el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
+  if (el.statBsl) el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
+  if (el.statClosures) el.statClosures.textContent = summary.closuresCount;
+  if (el.statClosuresSub) el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
 
   el.closuresToggleLabel.textContent = `Closures (${summary.closuresCount})`;
   el.facilitiesToggleLabel.textContent = `Active Clinics (${summary.activeFacilitiesCount})`;
@@ -592,12 +721,7 @@ function renderTable() {
         askAgentAboutTract(t);
         return;
       }
-      appState.selectedGeoid = t.census_tract_geoid;
-      if (t.latitude != null && t.longitude != null && map) {
-        map.flyTo([Number(t.latitude), Number(t.longitude)], 11, { duration: 0.65 });
-        const marker = markerByGeoid.get(t.census_tract_geoid);
-        if (marker) marker.openPopup();
-      }
+      focusTractOnMap(t, { openInfo: true });
     });
 
     el.tractTableBody.appendChild(tr);
@@ -739,7 +863,7 @@ function renderBudgetAllocation(plan) {
   el.budgetFundedBody.innerHTML = '';
   if (!funded.length) {
     el.budgetFundedBody.innerHTML =
-      '<tr><td colspan="6" class="p-3 text-center text-slate-500">Adjust budget or tier caps to fund priority tracts.</td></tr>';
+      '<tr><td colspan="5" class="p-3 text-center text-slate-500">Adjust budget or tier caps to fund priority tracts.</td></tr>';
     return;
   }
 
@@ -748,12 +872,14 @@ function renderBudgetAllocation(plan) {
     const tr = document.createElement('tr');
     tr.className = 'hover:bg-slate-700/40 transition cursor-pointer';
     tr.innerHTML = `
-      <td class="p-2 text-slate-500 font-mono">${idx + 1}</td>
-      <td class="p-2 font-mono text-slate-200 whitespace-nowrap">${escapeHtml(item.census_tract_geoid)}</td>
-      <td class="p-2 text-slate-300">${escapeHtml(item.county_name)}</td>
-      <td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${style.badgeClass}">${escapeHtml(style.short)}</span></td>
-      <td class="p-2 text-right font-mono font-semibold text-emerald-300">${escapeHtml(fmtUsd(item.unit_cost_usd))}</td>
-      <td class="p-2 text-center"><button type="button" class="budget-audit-btn text-blue-400 hover:text-blue-300 text-[11px] font-semibold" data-geoid="${escapeHtml(item.census_tract_geoid)}">Audit</button></td>
+      <td class="p-2 text-slate-500 font-mono align-top">${idx + 1}</td>
+      <td class="p-2 align-top">
+        <div class="font-mono text-slate-200 font-medium">Tract ${escapeHtml(item.census_tract_geoid)} <span class="font-sans text-slate-400">· ${escapeHtml(item.county_name)}</span></div>
+        <div class="text-[10.5px] text-slate-400 truncate max-w-[270px]" title="${escapeHtml(item.top_driver || '')}">${escapeHtml(item.top_driver || '')}</div>
+      </td>
+      <td class="p-2 align-top"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${style.badgeClass}">${escapeHtml(style.short)}</span></td>
+      <td class="p-2 text-right font-mono font-semibold text-emerald-300 align-top whitespace-nowrap">${escapeHtml(fmtUsd(item.unit_cost_usd))}</td>
+      <td class="p-2 text-center align-top"><button type="button" class="budget-audit-btn text-blue-400 hover:text-blue-300 text-[11px] font-semibold" data-geoid="${escapeHtml(item.census_tract_geoid)}">Audit</button></td>
     `;
     tr.addEventListener('click', (e) => {
       const fullTract = appState.data?.tracts?.find((t) => t.census_tract_geoid === item.census_tract_geoid);
@@ -761,14 +887,58 @@ function renderBudgetAllocation(plan) {
         if (fullTract) askAgentAboutTract(fullTract);
         return;
       }
-      if (fullTract && fullTract.latitude != null && fullTract.longitude != null && map) {
-        map.flyTo([Number(fullTract.latitude), Number(fullTract.longitude)], 11, { duration: 0.65 });
-        const marker = markerByGeoid.get(fullTract.census_tract_geoid);
-        if (marker) marker.openPopup();
-      }
+      focusTractOnMap(fullTract, { openInfo: true });
     });
     el.budgetFundedBody.appendChild(tr);
   });
+}
+
+function renderBudgetEquityAudit() {
+  const audit = appState.data?.equityAudit;
+  const zeroVerified = appState.data?.bqml?.zeroAuditColumnsVerified;
+  if (el.equityAuditGuardBadge) {
+    el.equityAuditGuardBadge.textContent = zeroVerified
+      ? '0 audit_* in BQML (Verified)'
+      : '0 audit_* in training';
+  }
+  if (!audit) {
+    el.budgetEquityAuditBody.innerHTML =
+      '<tr><td colspan="4" class="p-3 text-center text-slate-500">No post-output equity audit available for this state.</td></tr>';
+    return;
+  }
+
+  if (audit.note) {
+    el.equityAuditNote.textContent = audit.note;
+  }
+
+  const base = audit.stateBaseline || {};
+  const top = audit.topQuartileGap || {};
+  const dj = audit.doubleJeopardy || {};
+
+  el.auditColBase.textContent = `State (${base.count ?? 0})`;
+  el.auditColTop.textContent = `Top 25% (${top.count ?? 0})`;
+  el.auditColDj.textContent = `DJ (${dj.count ?? 0})`;
+
+  const rows = [
+    { label: 'Rural Share', base: base.ruralShare, top: top.ruralShare, dj: dj.ruralShare },
+    { label: 'Poverty Rate', base: base.avgPovertyRate, top: top.avgPovertyRate, dj: dj.avgPovertyRate },
+    { label: 'No Internet', base: base.avgNoInternetShare, top: top.avgNoInternetShare, dj: dj.avgNoInternetShare },
+    { label: 'Black Pop Share', base: base.auditBlackShare, top: top.auditBlackShare, dj: dj.auditBlackShare },
+    { label: 'Hispanic Pop Share', base: base.auditHispanicShare, top: top.auditHispanicShare, dj: dj.auditHispanicShare },
+    { label: 'White Pop Share', base: base.auditWhiteShare, top: top.auditWhiteShare, dj: dj.auditWhiteShare },
+  ];
+
+  el.budgetEquityAuditBody.innerHTML = rows
+    .map(
+      (r) => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-2.5 text-slate-300 font-medium">${escapeHtml(r.label)}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono text-slate-400">${escapeHtml(fmtPct(r.base, 0))}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono font-semibold text-slate-100">${escapeHtml(fmtPct(r.top, 0))}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono font-bold text-rose-400">${dj.count ? escapeHtml(fmtPct(r.dj, 0)) : '—'}</td>
+        </tr>`
+    )
+    .join('');
 }
 
 function sendCurrentAllocationToChat() {
@@ -992,9 +1162,7 @@ async function generateGroundedResponse(prompt) {
   if (geoidMatches.length === 1) {
     const found = tracts.find((t) => t.census_tract_geoid === geoidMatches[0]);
     if (found) {
-      if (found.latitude != null && found.longitude != null && map) {
-        map.flyTo([Number(found.latitude), Number(found.longitude)], 11, { duration: 0.65 });
-      }
+      focusTractOnMap(found, { openInfo: false });
       return renderTractAuditCard(found);
     }
     return `<p>Tract <code>${escapeHtml(geoidMatches[0])}</code> was not found in <strong>${escapeHtml(data.meta?.name || appState.currentStateCode)}</strong>. Switch states in the top bar or click <strong>Audit</strong> on any row in the priority table.</p>`;
@@ -1261,6 +1429,8 @@ async function handleChatSubmit(userMessage) {
         selectedGeoid: appState.selectedGeoid || null,
         selectedTract: activeTract,
         countyFilter: el.countyFilter.value,
+        budgetUsd: appState.budgetUsd,
+        ruralOnly: appState.budgetRuralOnly,
       }),
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1270,12 +1440,14 @@ async function handleChatSubmit(userMessage) {
     const geoidMatch = userMessage.match(/\b\d{11}\b/);
     if (geoidMatch) {
       const target = appState.data?.tracts?.find((t) => t.census_tract_geoid === geoidMatch[0]);
-      if (target && target.latitude != null && target.longitude != null && map) {
-        map.flyTo([Number(target.latitude), Number(target.longitude)], 11, { duration: 0.65 });
-      }
+      if (target) focusTractOnMap(target, { openInfo: false });
     }
     removeTypingIndicator(typingId);
-    addMessage(payload.response || 'No guidance returned.', 'agent');
+    const sourceBadge =
+      payload.agentSource === 'adk-mcp'
+        ? '<div class="text-[9.5px] font-mono text-emerald-300 mb-1">● ADK Agent + Budget/Equity MCP</div>'
+        : '';
+    addMessage(`${sourceBadge}${payload.response || 'No guidance returned.'}`, 'agent');
     return;
   } catch {
     const replyHtml = await generateGroundedResponse(userMessage);
@@ -1289,20 +1461,28 @@ function setLiveAgentMode(url, { persist = true } = {}) {
   if (cleanUrl) {
     appState.agentEndpoint = cleanUrl;
     appState.isLiveAgent = true;
-    el.liveAgentUrl.value = cleanUrl;
-    el.agentModeBadge.textContent = 'Live Agent (Connected)';
-    el.agentModeBadge.className = 'font-semibold text-emerald-400';
-    el.disconnectAgentBtn.classList.remove('hidden');
-    el.agentEndpointHint.textContent = `Routing chat requests to ${cleanUrl} (automatic fallback to BigQuery ML engine on network error).`;
+    if (el.liveAgentUrl) el.liveAgentUrl.value = cleanUrl;
+    if (el.agentModeBadge) {
+      el.agentModeBadge.textContent = 'Live Agent (Connected)';
+      el.agentModeBadge.className = 'font-semibold text-emerald-400';
+    }
+    el.disconnectAgentBtn?.classList.remove('hidden');
+    if (el.agentEndpointHint) {
+      el.agentEndpointHint.textContent = `Routing chat requests to ${cleanUrl} (automatic fallback to BigQuery ML engine on network error).`;
+    }
     if (persist) localStorage.setItem(STORAGE_KEY_AGENT_URL, cleanUrl);
   } else {
     appState.agentEndpoint = '';
     appState.isLiveAgent = false;
-    el.agentModeBadge.textContent = 'BigQuery Grounded (Swap-Ready)';
-    el.agentModeBadge.className = 'font-semibold text-amber-300';
-    el.disconnectAgentBtn.classList.add('hidden');
-    el.agentEndpointHint.textContent =
-      'Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.';
+    if (el.agentModeBadge) {
+      el.agentModeBadge.textContent = 'BigQuery Grounded (Swap-Ready)';
+      el.agentModeBadge.className = 'font-semibold text-amber-300';
+    }
+    el.disconnectAgentBtn?.classList.add('hidden');
+    if (el.agentEndpointHint) {
+      el.agentEndpointHint.textContent =
+        'Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.';
+    }
     if (persist) localStorage.removeItem(STORAGE_KEY_AGENT_URL);
   }
 }
@@ -1331,6 +1511,7 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     setupCountyDropdown();
     updateQuickPromptsForState();
     applyFilters({ fitMap: true });
+    renderBudgetEquityAudit();
     recomputeBudgetAllocation();
     renderWelcomeMessage();
 
@@ -1339,7 +1520,6 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     window.history.replaceState({}, '', u);
     const qs = `?state=${encodeURIComponent(stateCode)}`;
     el.navAgentLink.href = `/agent${qs}`;
-    if (el.navConsoleLink) el.navConsoleLink.href = `/console${qs}`;
     el.navExplorerLink.href = `/${qs}`;
   } catch (err) {
     el.mapErrorBanner.textContent = `Failed to load ${stateCode} from BigQuery: ${err.message}`;
@@ -1350,7 +1530,6 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
 }
 
 async function bootstrap() {
-  initMap();
   renderMapLegend();
   if (window.lucide) window.lucide.createIcons();
 
@@ -1358,6 +1537,15 @@ async function bootstrap() {
     const res = await fetch('/api/states');
     const cfg = await res.json();
     if (!res.ok) throw new Error(cfg.error || 'Failed to discover states');
+
+    if (cfg.googleMapsApiKey) {
+      await loadGoogleMapsScript(cfg.googleMapsApiKey);
+      initGoogleMap();
+    } else {
+      el.mapErrorBanner.textContent =
+        'Google Maps API key not configured (set GOOGLE_MAPS_API_KEY). Tables, Budget Allocator, Equity Audit, and Agent Chat remain fully active.';
+      el.mapErrorBanner.classList.remove('hidden');
+    }
 
     appState.availableStates = cfg.states || [];
     el.stateSelect.innerHTML = appState.availableStates
@@ -1453,6 +1641,10 @@ el.resetCapsBtn.addEventListener('click', () => {
 
 el.sendAllocationToChatBtn.addEventListener('click', sendCurrentAllocationToChat);
 
+el.explainEquityAuditBtn?.addEventListener('click', () => {
+  handleChatSubmit('Run post-output Equity Audit on audit_* race shares for the top prioritized tracts.');
+});
+
 el.copyAllocationMemoBtn.addEventListener('click', async () => {
   const md = appState.allocationPlan?.memoMarkdown || appState.lastMemoMarkdown;
   if (!md) return;
@@ -1512,15 +1704,15 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-el.connectAgentBtn.addEventListener('click', () => {
-  const url = el.liveAgentUrl.value.trim();
+el.connectAgentBtn?.addEventListener('click', () => {
+  const url = el.liveAgentUrl?.value?.trim();
   if (url) {
     setLiveAgentMode(url, { persist: true });
   }
 });
 
-el.disconnectAgentBtn.addEventListener('click', () => {
-  el.liveAgentUrl.value = '';
+el.disconnectAgentBtn?.addEventListener('click', () => {
+  if (el.liveAgentUrl) el.liveAgentUrl.value = '';
   setLiveAgentMode('', { persist: true });
 });
 

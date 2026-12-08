@@ -13,12 +13,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,11 +47,16 @@ fun BudgetAuditScreen(
     ruralOnly: Boolean,
     plan: AllocationPlanResponse?,
     equityAudit: EquityAudit?,
+    agentReply: String? = null,
+    agentSource: String? = null,
+    isAskingAgent: Boolean = false,
     onBudgetChange: (Double, Boolean) -> Unit,
     onSelectTractGeoid: (String) -> Unit,
+    onAskAgent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val numFmt = NumberFormat.getIntegerInstance(Locale.US)
+    var promptInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier
@@ -203,6 +216,86 @@ fun BudgetAuditScreen(
                         AuditRow("Black Share", audit.stateBaseline.auditBlackShare, audit.topQuartileGap.auditBlackShare, audit.doubleJeopardy.auditBlackShare)
                         AuditRow("Hispanic Share", audit.stateBaseline.auditHispanicShare, audit.topQuartileGap.auditHispanicShare, audit.doubleJeopardy.auditHispanicShare)
                         AuditRow("White Share", audit.stateBaseline.auditWhiteShare, audit.topQuartileGap.auditWhiteShare, audit.doubleJeopardy.auditWhiteShare)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Budget & Equity Agent", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        agentSource?.let { src ->
+                            Text(
+                                if (src == "adk-mcp") "ADK + MCP" else "BQ Grounded",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { onAskAgent("Which tracts are double-jeopardy offline deserts?") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Deserts", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onAskAgent("Run post-output Equity Audit on audit_* demographic shares.") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Equity", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onAskAgent("Draft a $${budgetUsd.toLong()} grant allocation memo.") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Memo", maxLines = 1)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = promptInput,
+                            onValueChange = { promptInput = it },
+                            placeholder = { Text("Ask about budget, tracts, or equity…") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                val text = promptInput.trim()
+                                if (text.isNotEmpty()) {
+                                    promptInput = ""
+                                    onAskAgent(text)
+                                }
+                            },
+                            enabled = !isAskingAgent && promptInput.isNotBlank(),
+                        ) {
+                            if (isAskingAgent) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Ask")
+                            }
+                        }
+                    }
+                    agentReply?.let { reply ->
+                        HorizontalDivider()
+                        Text(reply, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

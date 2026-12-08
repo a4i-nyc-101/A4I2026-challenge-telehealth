@@ -127,3 +127,30 @@ paths:
       responses:
         "200":
           description: Funded priority tracts, tier cost breakdown, and board-ready markdown memo
+  /api/v1/chat:
+    post:
+      summary: Ask the Budget & Equity Agent (proxies to ADK + MCP server when AGENT_API_URL is set, else live BigQuery grounded engine)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                stateCode:
+                  type: string
+                  default: MS
+                budgetUsd:
+                  type: number
+                ruralOnly:
+                  type: boolean
+                selectedGeoid:
+                  type: string
+                countyFilter:
+                  type: string
+      responses:
+        "200":
+          description: Agent guidance in HTML (`response`) and plain text/Markdown (`responseText`), plus `agentSource` (`adk-mcp` or `bigquery-grounded`)

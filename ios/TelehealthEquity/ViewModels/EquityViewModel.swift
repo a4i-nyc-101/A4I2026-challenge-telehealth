@@ -32,9 +32,13 @@ final class EquityViewModel {
     var showClosures = true
     var selectedTract: TractRecord? = nil
 
-    // Budget Planner
+    // Budget Planner & Equity Agent
     var budgetUsd: Double = 1_800_000
     var budgetRuralOnly = false
+    var agentPrompt = ""
+    var agentReply: String? = nil
+    var agentSource: String? = nil
+    var isAskingAgent = false
 
     init(api: TelehealthAPIClient = TelehealthAPIClient()) {
         self.api = api
@@ -111,5 +115,27 @@ final class EquityViewModel {
 
     func selectTract(byGeoid geoid: String) {
         selectedTract = overview?.resolvedTracts.first { $0.census_tract_geoid == geoid }
+    }
+
+    func askAgent(prompt: String? = nil) async {
+        let text = (prompt ?? agentPrompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        agentPrompt = ""
+        isAskingAgent = true
+        do {
+            let res = try await api.askEquityAgent(
+                prompt: text,
+                stateCode: selectedStateCode,
+                budgetUsd: budgetUsd,
+                ruralOnly: budgetRuralOnly,
+                selectedGeoid: selectedTract?.census_tract_geoid
+            )
+            agentReply = res.responseText ?? res.memoMarkdown ?? res.response ?? "No response returned."
+            agentSource = res.agentSource
+        } catch {
+            agentReply = "Agent error: \(error.localizedDescription)"
+            agentSource = nil
+        }
+        isAskingAgent = false
     }
 }

@@ -361,3 +361,23 @@ data class FundedTractItem(
     @SerialName("top_driver") val topDriver: String,
     @SerialName("unit_cost_usd") val unitCostUsd: Double,
 )
+
+@Serializable
+data class AgentChatRequest(
+    val prompt: String,
+    val stateCode: String,
+    val budgetUsd: Double? = null,
+    val ruralOnly: Boolean? = null,
+    val selectedGeoid: String? = null,
+)
+
+@Serializable
+data class AgentChatResponse(
+    val response: String? = null,
+    val responseText: String? = null,
+    val agentSource: String? = null,
+    val memoMarkdown: String? = null,
+    val stateCode: String? = null,
+    val grounded: Boolean? = null,
+    val ok: Boolean? = null,
+)

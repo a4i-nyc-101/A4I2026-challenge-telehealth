@@ -181,7 +181,6 @@ const tractPropsByGeoid = new Map();
 const el = {
   stateSelect: document.getElementById('state-select'),
   navAgentLink: document.getElementById('nav-agent-link'),
-  navConsoleLink: document.getElementById('nav-console-link'),
   navExplorerLink: document.getElementById('nav-explorer-link'),
   stateFocusSub: document.getElementById('state-focus-subtitle'),
   auditGuardPill: document.getElementById('audit-guard-pill'),
@@ -1364,7 +1363,6 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     window.history.replaceState({}, '', u);
     const qs = `?state=${encodeURIComponent(stateCode)}`;
     if (el.navAgentLink) el.navAgentLink.href = `/agent${qs}`;
-    if (el.navConsoleLink) el.navConsoleLink.href = `/console${qs}`;
     if (el.navExplorerLink) el.navExplorerLink.href = `/${qs}`;
   } catch (err) {
     el.mapError.textContent = `Failed to load ${stateCode} from BigQuery: ${err.message}`;
