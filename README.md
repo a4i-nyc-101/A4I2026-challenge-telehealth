@@ -18,6 +18,20 @@ See **[`docs/architecture.md`](docs/architecture.md)** for the full system archi
 
 ---
 
+## Key Differentiators
+
+Beyond the core single-state, single-track, web-only baseline, this repository ships four major differentiators end-to-end:
+
+1. **All 3 Challenge Tracks in One Architecture:** Rather than focusing on a single scenario, the BigQuery ML pipeline, MCP tools, Web UI, and county Option A vs. B decision engine cover **all three tracks** simultaneously ([`docs/challenge-guide.md`](docs/challenge-guide.md)):
+   - **Track 1 — After a Facility Closure:** Post-closure triage around `historical_facility_closures_10yr` separating telehealth-viable tracts from Double-Jeopardy offline deserts.
+   - **Track 2 — Broadband & Device Grant Cycle:** Attributing wireline last-mile subsidies (`unserved_bsl_share`) vs. cellular-enabled tablet lending kits (`cellular_only_share` + `no_device_share`).
+   - **Track 3 — FQHC Operating Year:** Siting fixed community telehealth kiosks vs. weekly mobile clinic vans & NEMT (`nearest_safety_net_km`, `no_vehicle_share`, and chronic-disease burden).
+2. **Expanded Multi-State & Live Spatial Data:** Loaded and served **all 6 pre-staged states** (`MS`, `AL`, `GA`, `TX`, `CA`, `NY` — **428 census tracts**, **539 active Type-2 clinics**, and **38 documented 10-year closures**, with strict leading-zero FIPS preservation for `AL`/`CA`) instead of a single state, enriched with **live Google Maps Routes API** road distance, drive duration, and rural terrain detour ratios (`POST /api/v1/route`, [`agent/routes_tool.py`](agent/routes_tool.py), and [`routes_agent/`](routes_agent/README.md)).
+3. **Multi-Model BigQuery ML Benchmarking:** Trained and compared **3 candidate model families** on the exact same deterministic 80/20 stratified holdout ([`sql/03_candidate_models.sql`](sql/03_candidate_models.sql), [`scripts/train_candidates.sh`](scripts/train_candidates.sh)) — **Ridge `LINEAR_REG`** (production `checkup_gap_model`), **Elastic Net `LINEAR_REG`**, and a shallow regularized **`BOOSTED_TREE_REGRESSOR`** — with live side-by-side held-out RMSE/MAE/R² leaderboards surfaced in the Web UI and ADK agent tools, plus programmatic `ML.FEATURE_INFO` verification of zero target leakage and zero `audit_*` demographic features.
+4. **Native iOS & Android Mobile Apps:** Built full-featured native **iOS** ([`ios/`](ios/README.md), SwiftUI + Apple MapKit) and **Android** ([`android/`](android/README.md), Kotlin + Jetpack Compose) apps connected to the live Cloud Run `/api/v1/*` API, with GeoJSON choropleth maps, `ML.EXPLAIN_PREDICT` tract drivers, interactive Budget & Equity planning, Share Sheet Markdown memo export, and live **ADK + MCP** Telehealth Agent chat (see [Mobile App Demos & Recordings](#mobile-app-demos--recordings)).
+
+---
+
 ## Data Coverage & Real-Time Spatial Enrichment
 
 Beyond the single-state Mississippi default, the platform loads and serves **all 6 pre-staged states** (`MS`, `AL`, `GA`, `TX`, `CA`, `NY`) into BigQuery (`a4i_telehealth_<state>`) and enriches static tract geometry with **live Google Maps Routes API** road travel data:
