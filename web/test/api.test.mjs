@@ -179,31 +179,28 @@ describe('Mobile-ready Cloud Run API', () => {
     assert.match(text, /openapi: 3\.1\.0/);
   });
 
-  it('serves all three UI entry points: / (Data Explorer), /console (Executive Console), and /agent (Agent Assistant)', async () => {
+  it('serves both UI entry points: / (Data Explorer) and /agent (Agent Assistant with Budget & Equity)', async () => {
     const explorerRes = await fetch(`${baseUrl}/`);
     assert.equal(explorerRes.status, 200);
     const explorerHtml = await explorerRes.text();
     assert.match(explorerHtml, /href="\/agent"/);
-    assert.match(explorerHtml, /href="\/console"/);
+    assert.doesNotMatch(explorerHtml, /href="\/console"/);
 
     const explorerAliasRes = await fetch(`${baseUrl}/explorer`);
     assert.equal(explorerAliasRes.status, 200);
 
     const consoleRes = await fetch(`${baseUrl}/console`);
-    assert.equal(consoleRes.status, 200);
-    const consoleHtml = await consoleRes.text();
-    assert.match(consoleHtml, /Executive &amp; Field Operations Console/);
-    assert.match(consoleHtml, /href="\/agent"/);
-    assert.match(consoleHtml, /href="\/"/);
+    assert.equal(consoleRes.status, 404);
 
     const agentRes = await fetch(`${baseUrl}/agent`);
     assert.equal(agentRes.status, 200);
     const agentHtml = await agentRes.text();
     assert.match(agentHtml, /Telehealth Policy Agent/);
-    assert.match(agentHtml, /Budget Allocator/);
+    assert.match(agentHtml, /Budget &amp; Equity/);
+    assert.match(agentHtml, /Post-Output Equity Audit/);
     assert.match(agentHtml, /id="budgetSlider"/);
     assert.match(agentHtml, /src="\/agent\.js"/);
-    assert.match(agentHtml, /href="\/console"/);
+    assert.doesNotMatch(agentHtml, /href="\/console"/);
     assert.match(agentHtml, /href="\/"/);
 
     const agentSlashRes = await fetch(`${baseUrl}/agent/`);
@@ -224,7 +221,9 @@ describe('Mobile-ready Cloud Run API', () => {
     const djJson = await djRes.json();
     assert.equal(djJson.ok, true);
     assert.equal(djJson.grounded, true);
+    assert.equal(djJson.agentSource, 'bigquery-grounded');
     assert.match(djJson.response, /28083950100/);
+    assert.match(djJson.responseText || '', /28083950100/);
 
     const memoRes = await fetch(`${baseUrl}/api/v1/chat`, {
       method: 'POST',

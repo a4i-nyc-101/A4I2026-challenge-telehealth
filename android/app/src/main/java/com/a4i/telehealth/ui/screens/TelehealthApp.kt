@@ -107,8 +107,12 @@ fun TelehealthApp(viewModel: TelehealthViewModel) {
                             ruralOnly = state.budgetRuralOnly,
                             plan = state.allocationPlan,
                             equityAudit = overview.equityAudit,
+                            agentReply = state.agentReply,
+                            agentSource = state.agentSource,
+                            isAskingAgent = state.isAskingAgent,
                             onBudgetChange = viewModel::updateBudget,
                             onSelectTractGeoid = viewModel::selectTractByGeoid,
+                            onAskAgent = viewModel::askAgent,
                         )
                     }
                 }

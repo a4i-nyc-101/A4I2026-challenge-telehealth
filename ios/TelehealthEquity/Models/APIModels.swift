@@ -311,3 +311,23 @@ struct FundedTractItem: Codable, Identifiable, Sendable {
 
     var id: String { census_tract_geoid }
 }
+
+// MARK: - POST /api/v1/chat (Budget & Equity ADK/MCP Agent)
+
+struct AgentChatRequest: Codable, Sendable {
+    let prompt: String
+    let stateCode: String
+    let budgetUsd: Double?
+    let ruralOnly: Bool?
+    let selectedGeoid: String?
+}
+
+struct AgentChatResponse: Codable, Sendable {
+    let response: String?
+    let responseText: String?
+    let agentSource: String?
+    let memoMarkdown: String?
+    let stateCode: String?
+    let grounded: Bool?
+    let ok: Bool?
+}

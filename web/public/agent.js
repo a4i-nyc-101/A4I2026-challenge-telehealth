@@ -82,7 +82,6 @@ const el = {
   statePilotBadge: document.getElementById('statePilotBadge'),
   headerSubtitle: document.getElementById('headerSubtitle'),
   navAgentLink: document.getElementById('navAgentLink'),
-  navConsoleLink: document.getElementById('navConsoleLink'),
   navExplorerLink: document.getElementById('navExplorerLink'),
   refreshBtn: document.getElementById('refreshBtn'),
   bqmlStatusDot: document.getElementById('bqmlStatusDot'),
@@ -130,6 +129,13 @@ const el = {
   allocProgressBar: document.getElementById('allocProgressBar'),
   budgetTierBreakdown: document.getElementById('budgetTierBreakdown'),
   budgetFundedBody: document.getElementById('budgetFundedBody'),
+  equityAuditGuardBadge: document.getElementById('equityAuditGuardBadge'),
+  equityAuditNote: document.getElementById('equityAuditNote'),
+  auditColBase: document.getElementById('auditColBase'),
+  auditColTop: document.getElementById('auditColTop'),
+  auditColDj: document.getElementById('auditColDj'),
+  budgetEquityAuditBody: document.getElementById('budgetEquityAuditBody'),
+  explainEquityAuditBtn: document.getElementById('explainEquityAuditBtn'),
   sendAllocationToChatBtn: document.getElementById('sendAllocationToChatBtn'),
   copyAllocationMemoBtn: document.getElementById('copyAllocationMemoBtn'),
   chatGroundingSub: document.getElementById('chatGroundingSub'),
@@ -739,7 +745,7 @@ function renderBudgetAllocation(plan) {
   el.budgetFundedBody.innerHTML = '';
   if (!funded.length) {
     el.budgetFundedBody.innerHTML =
-      '<tr><td colspan="6" class="p-3 text-center text-slate-500">Adjust budget or tier caps to fund priority tracts.</td></tr>';
+      '<tr><td colspan="5" class="p-3 text-center text-slate-500">Adjust budget or tier caps to fund priority tracts.</td></tr>';
     return;
   }
 
@@ -748,12 +754,14 @@ function renderBudgetAllocation(plan) {
     const tr = document.createElement('tr');
     tr.className = 'hover:bg-slate-700/40 transition cursor-pointer';
     tr.innerHTML = `
-      <td class="p-2 text-slate-500 font-mono">${idx + 1}</td>
-      <td class="p-2 font-mono text-slate-200 whitespace-nowrap">${escapeHtml(item.census_tract_geoid)}</td>
-      <td class="p-2 text-slate-300">${escapeHtml(item.county_name)}</td>
-      <td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${style.badgeClass}">${escapeHtml(style.short)}</span></td>
-      <td class="p-2 text-right font-mono font-semibold text-emerald-300">${escapeHtml(fmtUsd(item.unit_cost_usd))}</td>
-      <td class="p-2 text-center"><button type="button" class="budget-audit-btn text-blue-400 hover:text-blue-300 text-[11px] font-semibold" data-geoid="${escapeHtml(item.census_tract_geoid)}">Audit</button></td>
+      <td class="p-2 text-slate-500 font-mono align-top">${idx + 1}</td>
+      <td class="p-2 align-top">
+        <div class="font-mono text-slate-200 font-medium">Tract ${escapeHtml(item.census_tract_geoid)} <span class="font-sans text-slate-400">· ${escapeHtml(item.county_name)}</span></div>
+        <div class="text-[10.5px] text-slate-400 truncate max-w-[270px]" title="${escapeHtml(item.top_driver || '')}">${escapeHtml(item.top_driver || '')}</div>
+      </td>
+      <td class="p-2 align-top"><span class="px-1.5 py-0.5 rounded text-[10px] border whitespace-nowrap ${style.badgeClass}">${escapeHtml(style.short)}</span></td>
+      <td class="p-2 text-right font-mono font-semibold text-emerald-300 align-top whitespace-nowrap">${escapeHtml(fmtUsd(item.unit_cost_usd))}</td>
+      <td class="p-2 text-center align-top"><button type="button" class="budget-audit-btn text-blue-400 hover:text-blue-300 text-[11px] font-semibold" data-geoid="${escapeHtml(item.census_tract_geoid)}">Audit</button></td>
     `;
     tr.addEventListener('click', (e) => {
       const fullTract = appState.data?.tracts?.find((t) => t.census_tract_geoid === item.census_tract_geoid);
@@ -769,6 +777,54 @@ function renderBudgetAllocation(plan) {
     });
     el.budgetFundedBody.appendChild(tr);
   });
+}
+
+function renderBudgetEquityAudit() {
+  const audit = appState.data?.equityAudit;
+  const zeroVerified = appState.data?.bqml?.zeroAuditColumnsVerified;
+  if (el.equityAuditGuardBadge) {
+    el.equityAuditGuardBadge.textContent = zeroVerified
+      ? '0 audit_* in BQML (Verified)'
+      : '0 audit_* in training';
+  }
+  if (!audit) {
+    el.budgetEquityAuditBody.innerHTML =
+      '<tr><td colspan="4" class="p-3 text-center text-slate-500">No post-output equity audit available for this state.</td></tr>';
+    return;
+  }
+
+  if (audit.note) {
+    el.equityAuditNote.textContent = audit.note;
+  }
+
+  const base = audit.stateBaseline || {};
+  const top = audit.topQuartileGap || {};
+  const dj = audit.doubleJeopardy || {};
+
+  el.auditColBase.textContent = `State (${base.count ?? 0})`;
+  el.auditColTop.textContent = `Top 25% (${top.count ?? 0})`;
+  el.auditColDj.textContent = `DJ (${dj.count ?? 0})`;
+
+  const rows = [
+    { label: 'Rural Share', base: base.ruralShare, top: top.ruralShare, dj: dj.ruralShare },
+    { label: 'Poverty Rate', base: base.avgPovertyRate, top: top.avgPovertyRate, dj: dj.avgPovertyRate },
+    { label: 'No Internet', base: base.avgNoInternetShare, top: top.avgNoInternetShare, dj: dj.avgNoInternetShare },
+    { label: 'Black Pop Share', base: base.auditBlackShare, top: top.auditBlackShare, dj: dj.auditBlackShare },
+    { label: 'Hispanic Pop Share', base: base.auditHispanicShare, top: top.auditHispanicShare, dj: dj.auditHispanicShare },
+    { label: 'White Pop Share', base: base.auditWhiteShare, top: top.auditWhiteShare, dj: dj.auditWhiteShare },
+  ];
+
+  el.budgetEquityAuditBody.innerHTML = rows
+    .map(
+      (r) => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-2.5 text-slate-300 font-medium">${escapeHtml(r.label)}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono text-slate-400">${escapeHtml(fmtPct(r.base, 0))}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono font-semibold text-slate-100">${escapeHtml(fmtPct(r.top, 0))}</td>
+          <td class="py-1.5 px-2.5 text-right font-mono font-bold text-rose-400">${dj.count ? escapeHtml(fmtPct(r.dj, 0)) : '—'}</td>
+        </tr>`
+    )
+    .join('');
 }
 
 function sendCurrentAllocationToChat() {
@@ -1261,6 +1317,8 @@ async function handleChatSubmit(userMessage) {
         selectedGeoid: appState.selectedGeoid || null,
         selectedTract: activeTract,
         countyFilter: el.countyFilter.value,
+        budgetUsd: appState.budgetUsd,
+        ruralOnly: appState.budgetRuralOnly,
       }),
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1275,7 +1333,11 @@ async function handleChatSubmit(userMessage) {
       }
     }
     removeTypingIndicator(typingId);
-    addMessage(payload.response || 'No guidance returned.', 'agent');
+    const sourceBadge =
+      payload.agentSource === 'adk-mcp'
+        ? '<div class="text-[9.5px] font-mono text-emerald-300 mb-1">● ADK Agent + Budget/Equity MCP</div>'
+        : '';
+    addMessage(`${sourceBadge}${payload.response || 'No guidance returned.'}`, 'agent');
     return;
   } catch {
     const replyHtml = await generateGroundedResponse(userMessage);
@@ -1331,6 +1393,7 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     setupCountyDropdown();
     updateQuickPromptsForState();
     applyFilters({ fitMap: true });
+    renderBudgetEquityAudit();
     recomputeBudgetAllocation();
     renderWelcomeMessage();
 
@@ -1339,7 +1402,6 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     window.history.replaceState({}, '', u);
     const qs = `?state=${encodeURIComponent(stateCode)}`;
     el.navAgentLink.href = `/agent${qs}`;
-    if (el.navConsoleLink) el.navConsoleLink.href = `/console${qs}`;
     el.navExplorerLink.href = `/${qs}`;
   } catch (err) {
     el.mapErrorBanner.textContent = `Failed to load ${stateCode} from BigQuery: ${err.message}`;
@@ -1452,6 +1514,10 @@ el.resetCapsBtn.addEventListener('click', () => {
 });
 
 el.sendAllocationToChatBtn.addEventListener('click', sendCurrentAllocationToChat);
+
+el.explainEquityAuditBtn?.addEventListener('click', () => {
+  handleChatSubmit('Run post-output Equity Audit on audit_* race shares for the top prioritized tracts.');
+});
 
 el.copyAllocationMemoBtn.addEventListener('click', async () => {
   const md = appState.allocationPlan?.memoMarkdown || appState.lastMemoMarkdown;

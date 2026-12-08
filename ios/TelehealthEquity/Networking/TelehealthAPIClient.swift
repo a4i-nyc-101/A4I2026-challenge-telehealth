@@ -91,6 +91,31 @@ actor TelehealthAPIClient {
         return LocalBudgetAllocator.allocate(stateData: fallbackData, budgetUsd: budgetUsd, ruralOnly: ruralOnly)
     }
 
+    /// Calls `POST /api/v1/chat` (ADK + Budget/Equity MCP agent when configured, else live BigQuery grounded engine).
+    func askEquityAgent(
+        prompt: String,
+        stateCode: String,
+        budgetUsd: Double,
+        ruralOnly: Bool,
+        selectedGeoid: String? = nil
+    ) async throws -> AgentChatResponse {
+        let url = baseURL.appendingPathComponent("api/v1/chat")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("ios", forHTTPHeaderField: "X-Client-Platform")
+        req.httpBody = try JSONEncoder().encode(
+            AgentChatRequest(
+                prompt: prompt,
+                stateCode: stateCode.uppercased(),
+                budgetUsd: budgetUsd,
+                ruralOnly: ruralOnly,
+                selectedGeoid: selectedGeoid
+            )
+        )
+        return try await perform(req)
+    }
+
     private func perform<T: Decodable>(_ request: URLRequest) async throws -> T {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {

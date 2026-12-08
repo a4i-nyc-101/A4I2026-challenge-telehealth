@@ -1,6 +1,8 @@
 package com.a4i.telehealth.data.api
 
 import com.a4i.telehealth.BuildConfig
+import com.a4i.telehealth.data.model.AgentChatRequest
+import com.a4i.telehealth.data.model.AgentChatResponse
 import com.a4i.telehealth.data.model.AllocationPlanResponse
 import com.a4i.telehealth.data.model.AllocationRequest
 import com.a4i.telehealth.data.model.StateOverviewResponse
@@ -91,6 +93,34 @@ class TelehealthApiClient(
         } catch (_: Exception) {
             BudgetAllocator.allocate(fallbackData, budgetUsd, ruralOnly)
         }
+    }
+
+    /**
+     * Calls `POST /api/v1/chat` (ADK + Budget/Equity MCP agent when configured, else BigQuery grounded engine).
+     */
+    suspend fun askEquityAgent(
+        prompt: String,
+        stateCode: String,
+        budgetUsd: Double,
+        ruralOnly: Boolean,
+        selectedGeoid: String? = null,
+    ): AgentChatResponse = withContext(Dispatchers.IO) {
+        val payload = json.encodeToString(
+            AgentChatRequest.serializer(),
+            AgentChatRequest(
+                prompt = prompt,
+                stateCode = stateCode.uppercase(),
+                budgetUsd = budgetUsd,
+                ruralOnly = ruralOnly,
+                selectedGeoid = selectedGeoid,
+            ),
+        )
+        val req = Request.Builder()
+            .url("$baseUrl/api/v1/chat")
+            .header("X-Client-Platform", "android")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        execute(req) { body -> json.decodeFromString<AgentChatResponse>(body) }
     }
 
     private fun <T> execute(request: Request, parser: (String) -> T): T {

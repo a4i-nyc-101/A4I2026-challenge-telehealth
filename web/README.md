@@ -10,9 +10,8 @@ Interactive geospatial, BigQuery ML explainability, and Equity Audit web applica
   - `ML.GLOBAL_EXPLAIN` (statewide driver ranking)
   - `ML.EXPLAIN_PREDICT` (`top_k_features = 4` per census tract, feeding both tract-level attribution-driven intervention matching and the 3-track Option A vs. Option B decision lenses)
   - `ML.FEATURE_INFO` (programmatic verification of zero `audit_*` demographic columns and zero leakage/collinear columns)
-- **Frontend (`public/`)**: Three switchable UI entry points backed by the same live BigQuery APIs (`/` Data Explorer, `/console` Executive Console, and `/agent` Agent Assistant):
-  - **Agent Assistant (`/agent`)**: Streamlined analyst workflow console (modeled after `ui/index.html`) featuring a dark-mode Leaflet tract risk & facility map, ranked `ML.EXPLAIN_PREDICT` priority table with one-click tract auditing, interactive Telehealth Policy Agent chat (`POST /api/chat`), and a swap-ready live ADK/Gemini agent endpoint connector (`AGENT_API_URL`).
-  - **Executive Console (`/console`)**: Field operations triage map (Google Maps) with top priority community action cards and Care Navigator chat.
+- **Frontend (`public/`)**: Two switchable UI entry points backed by the same live BigQuery APIs (`/` Data Explorer and `/agent` Agent Assistant):
+  - **Agent Assistant (`/agent`)**: Streamlined analyst workflow console (modeled after `ui/index.html`) featuring a dark-mode Leaflet tract risk & facility map, ranked `ML.EXPLAIN_PREDICT` priority table, a **Budget & Equity** tab at full parity with the iOS and Android apps (grant budget slider/presets, `Rural tracts only`, per-tier caps, funded-tract map highlighting, top funded tracts with ML drivers, and 3-column Post-Output Equity Audit), interactive Telehealth Policy Agent chat (`POST /api/chat`), and a swap-ready live ADK/Gemini agent endpoint connector (`AGENT_API_URL`).
   - **Data Explorer (`/`, `/explorer`)**: Data-intensive Google Maps choropleth + facility/closure overlays, tract barrier & BQML attribution inspector, Care Navigator tab, county 3-track decision summary, sortable priority allocation table with CSV export, post-output Equity Audit, grant proposal builder, and scatter explorer.
 - **Auth**: Uses the **Cloud Run Metadata Server** automatically in production and falls back to local `gcloud auth print-access-token` during local development.
 

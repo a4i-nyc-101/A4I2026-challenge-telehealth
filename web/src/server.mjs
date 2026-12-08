@@ -82,6 +82,102 @@ async function readJsonBody(req, maxBytes = 64 * 1024) {
   }
 }
 
+function htmlToPlainText(html) {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<td[^>]*>/gi, ' | ')
+    .replace(/<th[^>]*>/gi, ' | ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&ge;/g, '≥')
+    .replace(/&le;/g, '≤')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function escapeHtmlText(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function callAdkAgent({
+  baseUrl,
+  appName = CONFIG.agentAppName || 'agent',
+  userId = 'telehealth-user',
+  sessionId = 'web-session',
+  message,
+  timeoutMs = 25000,
+}) {
+  const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // Support custom `/chat` endpoints as well as native Google ADK `api_server` (`/run`)
+    if (/\/chat$/i.test(cleanBase)) {
+      const resp = await fetch(cleanBase, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) throw new Error(`Agent HTTP ${resp.status}`);
+      const json = await resp.json();
+      const text = json.responseText || json.response || json.text || json.reply || JSON.stringify(json);
+      return { text: String(text), source: 'adk-mcp' };
+    }
+
+    // Native ADK `api_server` session bootstrap + /run
+    const sessionUrl = `${cleanBase}/apps/${encodeURIComponent(appName)}/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`;
+    await fetch(sessionUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+      signal: controller.signal,
+    }).catch(() => null);
+
+    const runResp = await fetch(`${cleanBase}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app_name: appName,
+        user_id: userId,
+        session_id: sessionId,
+        new_message: {
+          role: 'user',
+          parts: [{ text: message }],
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!runResp.ok) throw new Error(`ADK /run HTTP ${runResp.status}`);
+    const events = await runResp.json();
+    const parts = [];
+    if (Array.isArray(events)) {
+      for (const ev of events) {
+        const contentParts = ev?.content?.parts || [];
+        for (const part of contentParts) {
+          if (part?.text) parts.push(part.text);
+        }
+      }
+    }
+    const text = parts.join('\n\n').trim();
+    if (!text) throw new Error('ADK returned empty text response');
+    return { text, source: 'adk-mcp' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sendJson(req, res, statusCode, payload, { extraHeaders = {}, cacheSeconds = 0, enableEtag = false } = {}) {
   const body = Buffer.from(JSON.stringify(payload), 'utf-8');
   const acceptEncoding = req.headers['accept-encoding'] || '';
@@ -121,8 +217,6 @@ async function serveStatic(req, res, pathname) {
   let relPath = pathname;
   if (relPath === '/' || relPath === '/explorer' || relPath === '/explorer/') {
     relPath = '/index.html';
-  } else if (relPath === '/console' || relPath === '/console/') {
-    relPath = '/console.html';
   } else if (relPath === '/agent' || relPath === '/agent/') {
     relPath = '/agent.html';
   }
@@ -413,10 +507,45 @@ export function createAppServer({
         return sendJson(req, res, 200, plan);
       }
 
-      // Policy Assistant & Staff Care Navigator conversational endpoint (live BigQuery grounded)
+      // Policy Assistant & Budget/Equity Agent endpoint (proxies to live ADK + MCP agent when AGENT_API_URL is set, else grounded BigQuery engine)
       if (pathname === '/api/chat' && req.method === 'POST') {
         const payload = await readJsonBody(req);
         const requestedState = validateStateCode(payload.stateCode) || CONFIG.defaultState;
+        const promptText = String(payload.prompt || payload.message || '').trim();
+        const budgetContext =
+          payload.budgetUsd != null
+            ? ` (active budget: $${Math.round(Number(payload.budgetUsd)).toLocaleString('en-US')}${payload.ruralOnly ? ', rural tracts only' : ''})`
+            : '';
+
+        // 1. Optional live ADK + MCP agent proxy (configured via AGENT_API_URL)
+        if (CONFIG.agentApiUrl && promptText) {
+          try {
+            const contextualPrompt =
+              `[Context: state=${requestedState}${budgetContext}` +
+              `${payload.selectedGeoid ? `, selected_geoid=${payload.selectedGeoid}` : ''}` +
+              `${payload.countyFilter && payload.countyFilter !== 'ALL' ? `, county=${payload.countyFilter}` : ''}]\n` +
+              promptText;
+            const adkReply = await callAdkAgent({
+              baseUrl: CONFIG.agentApiUrl,
+              appName: CONFIG.agentAppName,
+              sessionId: String(payload.sessionId || `state-${requestedState.toLowerCase()}`),
+              message: contextualPrompt,
+            });
+            return sendJson(req, res, 200, {
+              response: `<div style="white-space:pre-wrap; line-height:1.5;">${escapeHtmlText(adkReply.text)}</div>`,
+              responseText: adkReply.text,
+              agentSource: adkReply.source,
+              memoMarkdown: null,
+              stateCode: requestedState,
+              grounded: true,
+              ok: true,
+            });
+          } catch (err) {
+            console.warn(`[chat] ADK agent (${CONFIG.agentApiUrl}) unavailable, falling back to BigQuery engine:`, err.message);
+          }
+        }
+
+        // 2. Live BigQuery-grounded deterministic policy engine (always available across Web, iOS, Android)
         let stateData = null;
         try {
           const cached = await getCachedStateData(requestedState, { includeGeometry: false });
@@ -426,7 +555,7 @@ export function createAppServer({
         }
 
         const result = generateAssistantResponse({
-          prompt: payload.prompt || payload.message || '',
+          prompt: promptText,
           stateCode: requestedState,
           selectedTract: payload.selectedTract || null,
           selectedGeoid: payload.selectedGeoid || null,
@@ -436,6 +565,8 @@ export function createAppServer({
         });
         return sendJson(req, res, 200, {
           response: result.html,
+          responseText: result.memoMarkdown || htmlToPlainText(result.html),
+          agentSource: 'bigquery-grounded',
           memoMarkdown: result.memoMarkdown || null,
           stateCode: requestedState,
           grounded: Boolean(stateData),
