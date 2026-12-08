@@ -155,6 +155,7 @@ const state = {
   tierFilter: 'ALL',
   countyTrack: 'track1',
   budgetUsd: 1800000,
+  budgetRuralOnly: false,
   scatterX: 'unserved_bsl_share',
   mapReady: false,
   lastProposalMarkdown: '',
@@ -171,6 +172,9 @@ const tractPropsByGeoid = new Map();
 // DOM refs
 const el = {
   stateSelect: document.getElementById('state-select'),
+  navAgentLink: document.getElementById('nav-agent-link'),
+  navConsoleLink: document.getElementById('nav-console-link'),
+  navExplorerLink: document.getElementById('nav-explorer-link'),
   stateFocusSub: document.getElementById('state-focus-subtitle'),
   auditGuardPill: document.getElementById('audit-guard-pill'),
   auditGuardText: document.getElementById('audit-guard-text'),
@@ -214,6 +218,7 @@ const el = {
   auditGrid: document.getElementById('audit-grid'),
   budgetSlider: document.getElementById('budget-slider'),
   budgetDisplay: document.getElementById('budget-display'),
+  budgetRuralOnly: document.getElementById('budget-rural-only'),
   copyProposalBtn: document.getElementById('copy-proposal-btn'),
   proposalContent: document.getElementById('proposal-content'),
   bqmlPanel: document.getElementById('bqml-panel'),
@@ -929,41 +934,77 @@ function renderEquityAudit() {
     .join('');
 }
 
-function renderGrantProposal() {
-  if (!state.data) return;
+let proposalRequestSeq = 0;
+
+async function renderGrantProposal() {
+  if (!state.data || !state.currentStateCode) return;
+  const seq = ++proposalRequestSeq;
   const { meta, summary, bqml, equityAudit } = state.data;
   const budget = state.budgetUsd;
   el.budgetDisplay.textContent = fmtUsd(budget);
 
-  // Rank tracts strictly by BQML predicted checkup gap (excluding baseline_monitor)
-  const candidates = state.data.tractsGeoJson.features
-    .map((f) => f.properties)
-    .filter((p) => p.intervention_tier !== 'baseline_monitor')
-    .sort((a, b) => (b.bqml_predicted_gap ?? b.checkup_gap_pct_pts) - (a.bqml_predicted_gap ?? a.checkup_gap_pct_pts));
+  let plan = null;
+  try {
+    const res = await fetch(`/api/states/${encodeURIComponent(state.currentStateCode)}/allocate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        budgetUsd: budget,
+        ruralOnly: state.budgetRuralOnly,
+        ...(state.countyFilter !== 'ALL' ? { counties: [state.countyFilter] } : {}),
+      }),
+    });
+    if (res.ok) plan = await res.json();
+  } catch {
+    // Fall back to client-side calculation below if offline
+  }
+  if (seq !== proposalRequestSeq) return;
 
   let spent = 0;
-  const funded = [];
+  let remaining = budget;
+  let funded = [];
   const fundedByTier = {};
-  for (const t of candidates) {
-    const cost = TIER_META[t.intervention_tier]?.unitCost || 100000;
-    if (spent + cost <= budget) {
-      spent += cost;
-      funded.push({ ...t, unitCost: cost });
-      fundedByTier[t.intervention_tier] = (fundedByTier[t.intervention_tier] || 0) + 1;
+  let fundedPop = 0;
+  let fundedRuralPct = '0.0';
+
+  if (plan) {
+    spent = plan.spentUsd ?? 0;
+    remaining = plan.remainingUsd ?? Math.max(0, budget - spent);
+    funded = (plan.fundedTracts || []).map((t) => ({ ...t, unitCost: t.unit_cost_usd }));
+    for (const row of plan.tierBreakdown || []) {
+      fundedByTier[row.tier] = row.count;
     }
+    fundedPop = plan.fundedPopulation ?? 0;
+    fundedRuralPct = Number(plan.fundedRuralPct ?? 0).toFixed(1);
+  } else {
+    const candidates = state.data.tractsGeoJson.features
+      .map((f) => f.properties)
+      .filter((p) => (!state.budgetRuralOnly || p.rural_urban_context === 'Rural'))
+      .filter((p) => (state.countyFilter === 'ALL' || p.county_name === state.countyFilter))
+      .sort((a, b) => (b.bqml_predicted_gap ?? b.checkup_gap_pct_pts) - (a.bqml_predicted_gap ?? a.checkup_gap_pct_pts));
+
+    for (const t of candidates) {
+      const cost = TIER_META[t.intervention_tier]?.unitCost || 100000;
+      if (spent + cost <= budget) {
+        spent += cost;
+        funded.push({ ...t, unitCost: cost });
+        fundedByTier[t.intervention_tier] = (fundedByTier[t.intervention_tier] || 0) + 1;
+      }
+    }
+    remaining = Math.max(0, budget - spent);
+    fundedPop = funded.reduce((s, t) => s + (t.total_population || 0), 0);
+    fundedRuralPct = funded.length
+      ? ((funded.filter((t) => t.rural_urban_context === 'Rural').length / funded.length) * 100).toFixed(1)
+      : '0.0';
   }
 
-  const fundedPop = funded.reduce((s, t) => s + (t.total_population || 0), 0);
-  const fundedRuralPct = funded.length
-    ? ((funded.filter((t) => t.rural_urban_context === 'Rural').length / funded.length) * 100).toFixed(1)
-    : '0.0';
   const top5 = funded.slice(0, 5);
   const r2 = bqml?.evaluation?.r2_score ?? '—';
   const mae = bqml?.evaluation?.mae ?? '—';
   const baseAudit = equityAudit?.stateBaseline || {};
   const topAudit = equityAudit?.topQuartileGap || {};
 
-  const md = `# Executive Grant Allocation Memo — ${meta.name} (${meta.code})
+  const md = plan?.memoMarkdown || `# Executive Grant Allocation Memo — ${meta.name} (${meta.code})
 **To:** State Broadband & Rural Health Equity Grant Board
 **Budget Allocated:** ${fmtUsd(spent)} of ${fmtUsd(budget)} (${funded.length} priority census tracts covering ${fundedPop.toLocaleString()} residents)
 **Model Backbone:** BigQuery ML \`${meta.dataset}.checkup_gap_model\` (\`LINEAR_REG\`, \`R² = ${r2}\`, \`MAE = ${mae} pct pts\`, **0 \`audit_*\` demographic columns used in training**)
@@ -979,7 +1020,7 @@ Across ${meta.name}'s ${summary.totalTracts} analyzed tracts (${summary.ruralTra
 ${top5
   .map(
     (t, idx) =>
-      `${idx + 1}. **Tract ${t.census_tract_geoid}** (${fmtCounty(t.county_name)}, ${t.rural_urban_context}) — Predicted Gap: **+${Number(t.bqml_predicted_gap ?? t.checkup_gap_pct_pts).toFixed(2)} pts** | Top Driver: *${topBqmlDriverSummary(t)}* → **${t.intervention_label}** (${fmtUsd(t.unitCost)})`
+      `${idx + 1}. **Tract ${t.census_tract_geoid}** (${fmtCounty(t.county_name)}, ${t.rural_urban_context}) — Predicted Gap: **+${Number(t.bqml_predicted_gap ?? t.checkup_gap_pct_pts).toFixed(2)} pts** | Top Driver: *${t.top_driver || topBqmlDriverSummary(t)}* → **${t.intervention_label}** (${fmtUsd(t.unitCost)})`
   )
   .join('\n')}
 
@@ -997,10 +1038,10 @@ Routine checkup shortfalls come from **100% empirical CDC PLACES** (\`cwsq-ngmh\
   el.proposalContent.innerHTML = `
     <h3>Executive Grant Allocation Memo — ${escapeHtml(meta.name)} (${escapeHtml(meta.code)})</h3>
     <div style="color:var(--ink-2);font-size:12.5px;margin-bottom:10px;">
-      <strong>Allocated:</strong> ${fmtUsd(spent)} of ${fmtUsd(budget)} across <strong>${funded.length} tracts</strong> (${fundedPop.toLocaleString()} residents · ${fundedRuralPct}% rural) · <strong>Model:</strong> <code>${escapeHtml(meta.dataset)}.checkup_gap_model</code> (<code>R² = ${r2}</code>, 0 <code>audit_*</code> training features)
+      <strong>Allocated:</strong> ${fmtUsd(spent)} of ${fmtUsd(budget)} (${fmtUsd(remaining)} reserve) across <strong>${funded.length} tracts</strong> (${fundedPop.toLocaleString()} residents · ${fundedRuralPct}% rural) · <strong>Model:</strong> <code>${escapeHtml(meta.dataset)}.checkup_gap_model</code> (<code>R² = ${r2}</code>, 0 <code>audit_*</code> training features)
     </div>
 
-    <h4>1. Recommended Budget Split</h4>
+    <h4>1. Recommended Budget Split (Synced with Shared <code>/api/states/${escapeHtml(meta.code)}/allocate</code> Engine)</h4>
     <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;">
       ${['mobile_van', 'wireline_subsidy', 'telehealth_kiosk', 'tablet_kit']
         .map((k) => {
@@ -1021,7 +1062,7 @@ Routine checkup shortfalls come from **100% empirical CDC PLACES** (\`cwsq-ngmh\
       ${top5
         .map(
           (t) =>
-            `<li style="margin-bottom:4px;"><strong>Tract ${escapeHtml(t.census_tract_geoid)}</strong> (${escapeHtml(fmtCounty(t.county_name))}, ${escapeHtml(t.rural_urban_context)}) — Predicted Gap: <strong style="color:#b91c1c;">+${Number(t.bqml_predicted_gap ?? t.checkup_gap_pct_pts).toFixed(2)} pts</strong> · Driver: <em>${escapeHtml(topBqmlDriverSummary(t))}</em> → <strong>${escapeHtml(t.intervention_label)}</strong> (${fmtUsd(t.unitCost)})</li>`
+            `<li style="margin-bottom:4px;"><strong>Tract ${escapeHtml(t.census_tract_geoid)}</strong> (${escapeHtml(fmtCounty(t.county_name))}, ${escapeHtml(t.rural_urban_context)}) — Predicted Gap: <strong style="color:#f87171;">+${Number(t.bqml_predicted_gap ?? t.checkup_gap_pct_pts).toFixed(2)} pts</strong> · Driver: <em>${escapeHtml(t.top_driver || topBqmlDriverSummary(t))}</em> → <strong>${escapeHtml(t.intervention_label)}</strong> (${fmtUsd(t.unitCost)})</li>`
         )
         .join('')}
     </ol>
@@ -1270,6 +1311,10 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
     const u = new URL(window.location.href);
     u.searchParams.set('state', stateCode);
     window.history.replaceState({}, '', u);
+    const qs = `?state=${encodeURIComponent(stateCode)}`;
+    if (el.navAgentLink) el.navAgentLink.href = `/agent${qs}`;
+    if (el.navConsoleLink) el.navConsoleLink.href = `/console${qs}`;
+    if (el.navExplorerLink) el.navExplorerLink.href = `/${qs}`;
   } catch (err) {
     el.mapError.textContent = `Failed to load ${stateCode} from BigQuery: ${err.message}`;
     el.mapError.classList.remove('hidden');
@@ -1332,6 +1377,7 @@ el.countySelect.addEventListener('change', (e) => {
   state.countyFilter = e.target.value;
   updateMapSources({ fit: true });
   renderTable();
+  renderGrantProposal();
   renderScatter();
 });
 
@@ -1405,8 +1451,16 @@ el.countyTrackSelect.addEventListener('change', (e) => {
   renderCountyTracks();
 });
 
+let proposalBudgetDebounce = null;
 el.budgetSlider.addEventListener('input', (e) => {
   state.budgetUsd = Number(e.target.value);
+  el.budgetDisplay.textContent = fmtUsd(state.budgetUsd);
+  clearTimeout(proposalBudgetDebounce);
+  proposalBudgetDebounce = setTimeout(renderGrantProposal, 120);
+});
+
+el.budgetRuralOnly?.addEventListener('change', (e) => {
+  state.budgetRuralOnly = e.target.checked;
   renderGrantProposal();
 });
 
@@ -1500,34 +1554,54 @@ async function submitChat(promptText) {
   chatThread.scrollTop = chatThread.scrollHeight;
 
   try {
+    const activeTract = state.selectedGeoid ? tractPropsByGeoid.get(state.selectedGeoid) || null : null;
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: text,
-        stateCode: state.activeStateCode || 'MS',
-        selectedTract: state.selectedTract || null,
+        stateCode: state.currentStateCode || 'MS',
+        selectedGeoid: state.selectedGeoid || null,
+        selectedTract: activeTract,
+        countyFilter: state.countyFilter || 'ALL',
       }),
     });
     const data = await res.json();
     document.getElementById(typingId)?.remove();
+    if (data.memoMarkdown) state.lastProposalMarkdown = data.memoMarkdown;
     appendChatBubble(data.response || 'No response returned.', 'bot');
   } catch (err) {
     document.getElementById(typingId)?.remove();
-    appendChatBubble(`Error reaching policy assistant: ${err.message}`, 'bot');
+    appendChatBubble(`Error reaching policy assistant: ${escapeHtml(err.message)}`, 'bot');
   }
 }
 
-function appendChatBubble(htmlContent, sender) {
+function appendChatBubble(content, sender) {
   const msgDiv = document.createElement('div');
   msgDiv.className = `chat-msg chat-msg-${sender}`;
   msgDiv.innerHTML = `
     <div class="chat-avatar">${sender === 'user' ? 'You' : 'AI'}</div>
-    <div class="chat-bubble">${htmlContent}</div>
+    <div class="chat-bubble">${sender === 'user' ? escapeHtml(content) : content}</div>
   `;
   chatThread.appendChild(msgDiv);
   chatThread.scrollTop = chatThread.scrollHeight;
 }
+
+chatThread?.addEventListener('click', async (e) => {
+  const copyBtn = e.target.closest('.copy-memo-btn');
+  if (copyBtn && state.lastProposalMarkdown) {
+    try {
+      await navigator.clipboard.writeText(state.lastProposalMarkdown);
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => {
+        copyBtn.textContent = orig;
+      }, 1600);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  }
+});
 
 chatForm?.addEventListener('submit', (e) => {
   e.preventDefault();
