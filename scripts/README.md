@@ -12,7 +12,20 @@ into BigQuery ML. Use this script if you cannot.
 
 ## Running it
 
-From the **root of the repo**, in Cloud Shell:
+From the **root of the repo**, in Cloud Shell or locally:
+
+### Option A — Multi-state loader + Section 13 BQML training (`load_all_states.sh`)
+
+Populates all six per-state datasets (`a4i_telehealth_ms`, `_al`, `_ga`, `_tx`, `_ca`, `_ny`) expected by `web/` and `agent/bq_tools.py`, and optionally trains the Section 13 `checkup_gap_model` via [`sql/bqml_pipeline.sql`](../sql/bqml_pipeline.sql):
+
+```bash
+bash scripts/load_all_states.sh               # load all 6 state datasets
+bash scripts/load_all_states.sh --with-bqml   # load all 6 state datasets + train checkup_gap_model in each
+```
+
+### Option B — Single-state loader (`load.sh`)
+
+Loads one state into the single `a4i_telehealth` dataset (matching the notebook default):
 
 ```bash
 bash scripts/load.sh              # loads Mississippi (MS)—the default

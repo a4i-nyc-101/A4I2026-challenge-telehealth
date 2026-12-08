@@ -366,16 +366,73 @@ Never pass `audit_black_share`, `audit_hispanic_share`, `audit_asian_share`, `au
 
 ---
 
+## Current Implementation & Architecture
+
+The repository implements the Section 13 BigQuery ML pipeline from [`notebooks/c_telehealth_01_load_explore.ipynb`](notebooks/c_telehealth_01_load_explore.ipynb), paired with a live Cloud Run Web Explorer and Python BigQuery ML agent tools:
+
+```mermaid
+flowchart LR
+  subgraph Ingest["1. Data Ingestion"]
+    PQ["data/*.parquet<br/>(5 tables · 6 states)"]
+    LD["scripts/load_all_states.sh<br/>scripts/load.sh<br/>Notebook 01"]
+    PQ --> LD
+  end
+
+  subgraph BQ["2. BigQuery & BigQuery ML (US)"]
+    TBL["5 Core Tables<br/>a4i_telehealth_&lt;state&gt;"]
+    VIEW["v_tract_training_features<br/>(9 Section 13 features · ST_DISTANCE)"]
+    MODEL["checkup_gap_model<br/>LINEAR_REG (L2=0.1)<br/>ML.EVALUATE · ML.EXPLAIN_PREDICT<br/>ML.GLOBAL_EXPLAIN · ML.FEATURE_INFO"]
+    TBL --> VIEW --> MODEL
+  end
+
+  subgraph Serve["3. Serving & Interfaces"]
+    WEB["web/ (Cloud Run, Node 22)<br/>BQ REST · 3-Track Decisions<br/>Attribution Tiers · Equity Audit"]
+    AGENT["agent/ (Python BQML Tools)<br/>bq_tools.py · rules.py<br/>ADK root_agent + MCP (WIP)"]
+  end
+
+  LD --> TBL
+  LD -. "--with-bqml" .-> MODEL
+  TBL --> WEB
+  MODEL --> WEB
+  TBL --> AGENT
+  MODEL --> AGENT
+```
+
+### Model Training Code (BigQuery ML — Section 13 Compliant)
+
+All model training lives in BigQuery ML SQL (no local Python training loop):
+
+- **[`sql/bqml_pipeline.sql`](sql/bqml_pipeline.sql)** — Canonical parameterized Section 13 template defining `v_tract_training_features` (exact 9 leakage-free, collinearity-free, race-free features) and `CREATE OR REPLACE MODEL ... checkup_gap_model` (`LINEAR_REG`, `l2_reg = 0.1`, `enable_global_explain = TRUE`). Executed across all 6 states via:
+  ```bash
+  bash scripts/load_all_states.sh --with-bqml
+  ```
+- **[`sql/01_training_view.sql`](sql/01_training_view.sql)** & **[`sql/02_train_and_evaluate.sql`](sql/02_train_and_evaluate.sql)** — Standalone step-by-step equivalents aligned 1:1 with `bqml_pipeline.sql`, plus `ML.FEATURE_INFO` hygiene verification, `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, `ML.EXPLAIN_PREDICT`, and side-by-side Top-15 vs. Statewide Baseline Equity Audit SQL.
+
+**Verified Section 13 hygiene rules:**
+1. Excludes `routine_checkup_within_1yr_pct` and `state_mean_checkup_pct` (prevents algebraic `R^2 = 1.0` target leakage).
+2. Excludes `satellite_only_bsl_count` (exact collinear duplicate of `unserved_bsl_under_25_3_count`).
+3. Excludes all `audit_*` demographic shares from training, verified programmatically via `ML.FEATURE_INFO` in both `web/src/queries.mjs` and `agent/bq_tools.py`, and joined strictly post-output for the Equity Audit.
+
+---
+
 ## What's in this repository
 
 ```text
-README.md                                         This challenge brief and team runbook.
-notebooks/c_telehealth_01_load_explore.ipynb      Step 1: Load, explore, and validate all 5 tables.
-notebooks/c_telehealth_90_publish_snapshot.ipynb  Maintainers only (publishes snapshots to Cloud Storage).
-scripts/load.sh                                   Headless CLI fallback that loads and verifies your state.
-scripts/README.md                                 Usage and verification notes for scripts/load.sh.
+README.md                                         Challenge brief, architecture overview, and runbook.
+Dockerfile                                        Container image targeting `adk api_server` for the agent.
 data/*.parquet                                    Pre-staged 6-state GeoParquet starter tables (see data/README.md).
-agent/                                            Empty on purpose. Your ADK agent goes here.
+notebooks/c_telehealth_01_load_explore.ipynb      Step 1: Load, explore, validate all 5 tables + Section 13 BQML spec.
+notebooks/c_telehealth_90_publish_snapshot.ipynb  Maintainers only (publishes snapshots to Cloud Storage).
+scripts/load.sh                                   Single-state BigQuery loader into `a4i_telehealth`.
+scripts/load_all_states.sh                        Multi-state loader (`a4i_telehealth_<state>`) + `--with-bqml` trainer.
+scripts/README.md                                 Usage and verification notes for loader scripts.
+sql/bqml_pipeline.sql                             Canonical Section 13 parameterized BQML view & model DDL.
+sql/01_training_view.sql                          Standalone Section 13 `v_tract_training_features` view DDL.
+sql/02_train_and_evaluate.sql                     Standalone Section 13 training, hygiene check, eval, explain & audit SQL.
+agent/bq_tools.py                                 BigQuery ML tools (`build_intervention_plan`, `get_model_evaluation`, `inspect_state_data`).
+agent/rules.py                                    Attribution-driven intervention matching + Double-Jeopardy guardrails.
+agent/README.md                                   Agent implementation guide and remaining ADK/MCP checklist.
+web/                                              Cloud Run Node.js 22 geospatial explorer & Equity Audit UI (see web/README.md).
 ```
 
 ---
