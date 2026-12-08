@@ -199,7 +199,7 @@ describe('Mobile-ready Cloud Run API', () => {
     const agentRes = await fetch(`${baseUrl}/agent`);
     assert.equal(agentRes.status, 200);
     const agentHtml = await agentRes.text();
-    assert.match(agentHtml, /Telehealth Policy Agent/);
+    assert.match(agentHtml, /Telehealth Agent/);
     assert.match(agentHtml, /Budget &amp; Equity/);
     assert.match(agentHtml, /Post-Output Equity Audit/);
     assert.match(agentHtml, /id="budgetSlider"/);
