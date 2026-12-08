@@ -382,12 +382,46 @@ async function tryFetchBqmlBundle(project, dataset) {
       ORDER BY input
     `;
 
-    const [evalRes, globalRes, explainRes, featureInfoRes] = await Promise.all([
+    const candidateSpecs = [
+      { id: 'checkup_gap_model_elastic', family: 'LINEAR_REG (Elastic Net L1=0.1, L2=0.1)' },
+      { id: 'checkup_gap_model_boosted_tree', family: 'BOOSTED_TREE_REGRESSOR (depth=2, sub=0.8, L2=1.0)' },
+    ];
+
+    const [evalRes, globalRes, explainRes, featureInfoRes, ...candSettled] = await Promise.all([
       runQuery(evalSql, { projectId: project }),
       runQuery(globalSql, { projectId: project }),
       runQuery(explainSql, { projectId: project }),
       runQuery(featureInfoSql, { projectId: project }),
+      ...candidateSpecs.map((spec) =>
+        runQuery(
+          `
+            SELECT
+              ROUND(mean_absolute_error, 3) AS mae,
+              ROUND(SQRT(mean_squared_error), 3) AS rmse,
+              ROUND(r2_score, 3) AS r2_score,
+              ROUND(explained_variance, 3) AS explained_variance
+            FROM ML.EVALUATE(MODEL \`${project}.${dataset}.${spec.id}\`)
+          `,
+          { projectId: project }
+        )
+          .then((res) => (res.rows[0] ? { modelName: spec.id, family: spec.family, isProduction: false, ...res.rows[0] } : null))
+          .catch(() => null)
+      ),
     ]);
+
+    const candidateModels = [
+      ...(evalRes.rows[0]
+        ? [
+            {
+              modelName: 'checkup_gap_model',
+              family: 'LINEAR_REG (Ridge L2=0.1 — Production)',
+              isProduction: true,
+              ...evalRes.rows[0],
+            },
+          ]
+        : []),
+      ...candSettled.filter(Boolean),
+    ].sort((a, b) => (a.rmse ?? 9999) - (b.rmse ?? 9999));
 
     const trainedFeatures = (featureInfoRes.rows || []).map((r) => r.feature_name);
     const auditColsPresent = trainedFeatures.filter((f) => f.startsWith('audit_'));
@@ -408,8 +442,10 @@ async function tryFetchBqmlBundle(project, dataset) {
 
     return {
       modelName: `${dataset}.checkup_gap_model`,
-      modelType: 'LINEAR_REG (L2=0.1, ENABLE_GLOBAL_EXPLAIN=TRUE)',
+      modelType: 'LINEAR_REG (Ridge L2=0.1, Stratified 80/20 CUSTOM split, ENABLE_GLOBAL_EXPLAIN=TRUE)',
+      validationSplit: 'Deterministic stratified 80/20 CUSTOM split (is_eval by rural_urban_context)',
       evaluation: evalRes.rows[0] || null,
+      candidateModels,
       globalExplain: globalRes.rows || [],
       trainedFeatures,
       zeroAuditColumnsVerified: auditColsPresent.length === 0,
@@ -666,7 +702,9 @@ export async function fetchStateOverview(
       ? {
           modelName: bqmlBundle.modelName,
           modelType: bqmlBundle.modelType,
+          validationSplit: bqmlBundle.validationSplit,
           evaluation: bqmlBundle.evaluation,
+          candidateModels: bqmlBundle.candidateModels,
           globalExplain: bqmlBundle.globalExplain,
           trainedFeatures: bqmlBundle.trainedFeatures,
           zeroAuditColumnsVerified: bqmlBundle.zeroAuditColumnsVerified,

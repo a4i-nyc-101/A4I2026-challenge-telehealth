@@ -226,8 +226,15 @@ def build_intervention_plan(
     }
 
 
+CANDIDATE_MODELS = [
+    ("checkup_gap_model", "LINEAR_REG (Ridge L2=0.1 — Production)"),
+    ("checkup_gap_model_elastic", "LINEAR_REG (Elastic Net L1=0.1, L2=0.1)"),
+    ("checkup_gap_model_boosted_tree", "BOOSTED_TREE_REGRESSOR (depth=2, sub=0.8, L2=1.0)"),
+]
+
+
 def get_model_evaluation() -> dict:
-    """Return ML.EVALUATE metrics, ML.GLOBAL_EXPLAIN weights, and Section 13 hygiene checks."""
+    """Return ML.EVALUATE metrics, candidate model leaderboard, ML.GLOBAL_EXPLAIN, and hygiene checks."""
     client = _client()
     eval_sql = f"""
       SELECT
@@ -255,9 +262,45 @@ def get_model_evaluation() -> dict:
     audit_violations = [f for f in trained_features if f.startswith("audit_")]
     leakage_violations = [f for f in trained_features if f in LEAKAGE_OR_COLLINEAR_COLS]
 
+    # Optional candidate comparison (auto-detects trained challenger models on the same 80/20 split)
+    candidate_leaderboard = []
+    for model_id, family in CANDIDATE_MODELS:
+        if model_id == MODEL and eval_rows:
+            candidate_leaderboard.append({
+                "model_name": model_id,
+                "family": family,
+                "is_production": True,
+                **eval_rows[0],
+            })
+            continue
+        try:
+            cand_sql = f"""
+              SELECT
+                ROUND(mean_absolute_error, 3) AS mae,
+                ROUND(SQRT(mean_squared_error), 3) AS rmse,
+                ROUND(r2_score, 3) AS r2_score,
+                ROUND(explained_variance, 3) AS explained_variance
+              FROM ML.EVALUATE(MODEL `{PROJECT}.{DATASET}.{model_id}`)
+            """
+            cand_rows = list(client.query(cand_sql).result())
+            if cand_rows:
+                rec = {k: _jsonable(v) for k, v in dict(cand_rows[0].items()).items()}
+                candidate_leaderboard.append({
+                    "model_name": model_id,
+                    "family": family,
+                    "is_production": model_id == MODEL,
+                    **rec,
+                })
+        except Exception:
+            # Candidate model not trained in this dataset yet; skip cleanly.
+            pass
+    candidate_leaderboard.sort(key=lambda r: float(r.get("rmse") or 9999))
+
     return {
         "model": f"{PROJECT}.{DATASET}.{MODEL}",
+        "validation_split": "Deterministic stratified 80/20 CUSTOM split (`is_eval` by rural_urban_context)",
         "metrics": eval_rows,
+        "candidate_models": candidate_leaderboard,
         "global_explain": global_rows,
         "hygiene_check": {
             "trained_features": trained_features,
