@@ -124,14 +124,19 @@ const METRIC_META = {
   },
 };
 
-// Clean subtle Google Maps base styling so choropleth colors pop clearly
+// Clean subtle dark Google Maps base styling matching slate dark theme
 const CLEAN_GMAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#1e293b' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f172a' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#cbd5e1' }] },
-  { featureType: 'road.arterial', elementType: 'geometry', stylers: [{ color: '#e2e8f0' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#cbd5e1' }] },
-  { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#f8fafc' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#334155' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1e293b' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#475569' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0b1326' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#64748b' }] },
 ];
 
 const state = {
@@ -1437,6 +1442,96 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 el.scatterXSelect.addEventListener('change', (e) => {
   state.scatterX = e.target.value;
   renderScatter();
+});
+
+// =====================================================================
+// Policy Assistant & Inspector Dual-Tab Controls
+// =====================================================================
+const btnTabInspector = document.getElementById('btn-tab-inspector');
+const btnTabAssistant = document.getElementById('btn-tab-assistant');
+const paneInspector = document.getElementById('pane-inspector');
+const paneAssistant = document.getElementById('pane-assistant');
+const chatForm = document.getElementById('chat-form');
+const chatInput = document.getElementById('chat-input');
+const chatThread = document.getElementById('chat-thread');
+
+function switchInspectorTab(target) {
+  const isInspector = target === 'inspector';
+  btnTabInspector.classList.toggle('active', isInspector);
+  btnTabAssistant.classList.toggle('active', !isInspector);
+  paneInspector.classList.toggle('active', isInspector);
+  paneAssistant.classList.toggle('active', !isInspector);
+}
+
+btnTabInspector?.addEventListener('click', () => switchInspectorTab('inspector'));
+btnTabAssistant?.addEventListener('click', () => switchInspectorTab('assistant'));
+
+// Quick scenario prompts
+document.querySelectorAll('.quick-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const prompt = chip.getAttribute('data-prompt');
+    if (!prompt) return;
+    switchInspectorTab('assistant');
+    chatInput.value = prompt;
+    submitChat(prompt);
+  });
+});
+
+async function submitChat(promptText) {
+  const text = (promptText || chatInput.value || '').trim();
+  if (!text) return;
+  chatInput.value = '';
+
+  // Append user message bubble
+  appendChatBubble(text, 'user');
+
+  // Typing indicator
+  const typingId = 'typing-' + Date.now();
+  const typingDiv = document.createElement('div');
+  typingDiv.id = typingId;
+  typingDiv.className = 'chat-msg chat-msg-bot';
+  typingDiv.innerHTML = `
+    <div class="chat-avatar">AI</div>
+    <div class="chat-bubble" style="color:var(--ink-3); font-style:italic;">
+      Analyzing BigQuery data &amp; CDC baselines…
+    </div>
+  `;
+  chatThread.appendChild(typingDiv);
+  chatThread.scrollTop = chatThread.scrollHeight;
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: text,
+        stateCode: state.activeStateCode || 'MS',
+        selectedTract: state.selectedTract || null,
+      }),
+    });
+    const data = await res.json();
+    document.getElementById(typingId)?.remove();
+    appendChatBubble(data.response || 'No response returned.', 'bot');
+  } catch (err) {
+    document.getElementById(typingId)?.remove();
+    appendChatBubble(`Error reaching policy assistant: ${err.message}`, 'bot');
+  }
+}
+
+function appendChatBubble(htmlContent, sender) {
+  const msgDiv = document.createElement('div');
+  msgDiv.className = `chat-msg chat-msg-${sender}`;
+  msgDiv.innerHTML = `
+    <div class="chat-avatar">${sender === 'user' ? 'You' : 'AI'}</div>
+    <div class="chat-bubble">${htmlContent}</div>
+  `;
+  chatThread.appendChild(msgDiv);
+  chatThread.scrollTop = chatThread.scrollHeight;
+}
+
+chatForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitChat(chatInput.value);
 });
 
 bootstrap();

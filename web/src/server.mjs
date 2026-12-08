@@ -13,6 +13,7 @@ import zlib from 'node:zlib';
 import { CONFIG, STATE_CATALOG, datasetNameForState, validateStateCode } from './config.mjs';
 import { listDatasets } from './bigquery.mjs';
 import { fetchStateOverview } from './queries.mjs';
+import { generateAssistantResponse } from './assistant.mjs';
 import { TIER_CATALOG, FEATURE_LABELS, computeBudgetAllocation } from './allocation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -402,6 +403,17 @@ export function createAppServer({
         const { data } = await getCachedStateData(stateCode, { includeGeometry: false });
         const plan = computeBudgetAllocation(data, body);
         return sendJson(req, res, 200, plan);
+      }
+
+      // Policy Assistant & Staff Care Navigator conversational endpoint
+      if (pathname === '/api/chat' && req.method === 'POST') {
+        const payload = await readJsonBody(req);
+        const replyHtml = generateAssistantResponse({
+          prompt: payload.prompt || payload.message || '',
+          stateCode: payload.stateCode || CONFIG.defaultState,
+          selectedTract: payload.selectedTract || null,
+        });
+        return sendJson(req, res, 200, { response: replyHtml, ok: true });
       }
 
       if (pathname.startsWith('/api/')) {
