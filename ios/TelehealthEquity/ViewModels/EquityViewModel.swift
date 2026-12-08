@@ -90,6 +90,8 @@ final class EquityViewModel {
         isLoadingOverview = true
         errorMessage = nil
         selectedTract = nil
+        agentReply = nil
+        agentSource = nil
         do {
             let data = try await api.fetchStateOverview(stateCode: code, includeGeometry: true, simplifyGeometry: true)
             self.overview = data
@@ -118,23 +120,33 @@ final class EquityViewModel {
     }
 
     func askAgent(prompt: String? = nil) async {
+        guard !isAskingAgent else { return }
         let text = (prompt ?? agentPrompt).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        agentPrompt = ""
+        let requestedState = selectedStateCode
+        if prompt == nil {
+            agentPrompt = ""
+        }
         isAskingAgent = true
         do {
             let res = try await api.askEquityAgent(
                 prompt: text,
-                stateCode: selectedStateCode,
+                stateCode: requestedState,
                 budgetUsd: budgetUsd,
                 ruralOnly: budgetRuralOnly,
                 selectedGeoid: selectedTract?.census_tract_geoid
             )
-            agentReply = res.responseText ?? res.memoMarkdown ?? res.response ?? "No response returned."
-            agentSource = res.agentSource
+            if selectedStateCode == requestedState {
+                agentReply = res.responseText ?? res.memoMarkdown ?? res.response ?? "No response returned."
+                agentSource = res.agentSource
+            }
+        } catch is CancellationError {
+            // Keep UI clean if task is cancelled
         } catch {
-            agentReply = "Agent error: \(error.localizedDescription)"
-            agentSource = nil
+            if selectedStateCode == requestedState {
+                agentReply = "Agent error: \(error.localizedDescription)"
+                agentSource = nil
+            }
         }
         isAskingAgent = false
     }
