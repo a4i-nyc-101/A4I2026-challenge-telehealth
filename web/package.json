@@ -1,0 +1,14 @@
+{
+  "name": "a4i-telehealth-equity-web",
+  "version": "1.0.0",
+  "description": "BigQuery-backed geospatial visualization web app for Digital Connectivity & Telehealth Access Equity (A4I 2026)",
+  "type": "module",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
