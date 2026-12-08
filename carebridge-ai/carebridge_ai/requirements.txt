@@ -1,0 +1,8 @@
+google-adk>=2.16.0
+google-genai>=2.34.0
+google-cloud-aiplatform[agent_engines,adk]>=1.165.0
+google-cloud-bigquery>=3.47.0
+google-auth>=2.63.0
+mcp>=1.26.0
+httpx>=0.28.0
+pydantic>=2.14.0
