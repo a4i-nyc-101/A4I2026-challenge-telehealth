@@ -148,7 +148,7 @@ async function serveStatic(req, res, pathname) {
     const acceptEncoding = req.headers['accept-encoding'] || '';
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': ext === '.html' || ext === '.css' || ext === '.js' ? 'no-cache' : 'public, max-age=300',
     };
 
     if (acceptEncoding.includes('gzip') && content.length > 1024) {
