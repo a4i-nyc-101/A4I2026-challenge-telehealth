@@ -1,6 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const SECRET_RESOURCE = 'projects/454428528115/secrets/GOOGLE_MAPS_API_KEY/versions/latest';
+
+/**
+ * Fetch secret directly from Google Cloud Secret Manager via gcloud CLI.
+ */
+function fetchSecretFromGcloud() {
+  const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
+  for (const bin of candidates) {
+    try {
+      const out = execFileSync(
+        bin,
+        ['secrets', 'versions', 'access', 'latest', '--secret=GOOGLE_MAPS_API_KEY', '--project=454428528115', '--quiet'],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      const key = out.trim();
+      if (key) return key;
+    } catch {
+      // ignore and try next candidate or fallback
+    }
+  }
+  return '';
+}
 
 /**
  * Auto-load .env from web/ or repo root into process.env if present.
@@ -48,7 +72,7 @@ export const CONFIG = {
   bqLocation: process.env.A4I_LOCATION || 'US',
   datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
   defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
-  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
+  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || fetchSecretFromGcloud() || '').trim(),
   agentApiUrl: (process.env.AGENT_API_URL || '').trim(),
   // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").
   // When empty, all discovered `a4i_telehealth_<xx>` datasets in BigQuery are available.
