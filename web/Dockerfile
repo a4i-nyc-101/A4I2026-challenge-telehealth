@@ -6,7 +6,7 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-COPY package.json ./
+COPY package.json openapi.yaml ./
 COPY src ./src
 COPY public ./public
 

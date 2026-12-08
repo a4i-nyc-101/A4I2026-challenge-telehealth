@@ -368,34 +368,49 @@ Never pass `audit_black_share`, `audit_hispanic_share`, `audit_asian_share`, `au
 
 ## Current Implementation & Architecture
 
-The repository implements the Section 13 BigQuery ML pipeline from [`notebooks/c_telehealth_01_load_explore.ipynb`](notebooks/c_telehealth_01_load_explore.ipynb), paired with a live Cloud Run Web Explorer and Python BigQuery ML agent tools:
+The repository implements the Section 13 BigQuery ML pipeline from [`notebooks/c_telehealth_01_load_explore.ipynb`](notebooks/c_telehealth_01_load_explore.ipynb), paired with a live Cloud Run REST API & Web Explorer (`web/`), native mobile clients (`ios/`, `android/`), and Python BigQuery ML agent tools (`agent/`):
 
 ```mermaid
 flowchart LR
   subgraph Ingest["1. Data Ingestion"]
     PQ["data/*.parquet<br/>(5 tables · 6 states)"]
-    LD["scripts/load_all_states.sh<br/>scripts/load.sh<br/>Notebook 01"]
-    PQ --> LD
+    LD_ALL["scripts/load_all_states.sh<br/>(6 state datasets)"]
+    LD_ONE["scripts/load.sh · Notebook 01<br/>(single-state a4i_telehealth)"]
+    PQ --> LD_ALL
+    PQ --> LD_ONE
   end
 
   subgraph BQ["2. BigQuery & BigQuery ML (US)"]
-    TBL["5 Core Tables<br/>a4i_telehealth_&lt;state&gt;"]
+    TBL["5 Core Tables<br/>a4i_telehealth_&lt;state&gt; / a4i_telehealth"]
     VIEW["v_tract_training_features<br/>(9 Section 13 features · ST_DISTANCE)"]
     MODEL["checkup_gap_model<br/>LINEAR_REG (L2=0.1)<br/>ML.EVALUATE · ML.EXPLAIN_PREDICT<br/>ML.GLOBAL_EXPLAIN · ML.FEATURE_INFO"]
     TBL --> VIEW --> MODEL
   end
 
-  subgraph Serve["3. Serving & Interfaces"]
-    WEB["web/ (Cloud Run, Node 22)<br/>BQ REST · 3-Track Decisions<br/>Attribution Tiers · Equity Audit"]
+  subgraph Serve["3. Serving & Agent Tools"]
+    API["web/ (Cloud Run, Node 22)<br/>BQ REST · /api/v1/* · openapi.yaml<br/>3-Track Decisions · Allocation · Equity Audit"]
     AGENT["agent/ (Python BQML Tools)<br/>bq_tools.py · rules.py<br/>ADK root_agent + MCP (WIP)"]
   end
 
-  LD --> TBL
-  LD -. "--with-bqml" .-> MODEL
-  TBL --> WEB
-  MODEL --> WEB
+  subgraph Clients["4. Clients"]
+    WEBUI["Web Explorer (web/public/)<br/>MapLibre / Maps JS"]
+    IOS["iOS App (ios/)<br/>SwiftUI + MapKit"]
+    AND["Android App (android/)<br/>Kotlin + Jetpack Compose"]
+  end
+
+  LD_ALL --> TBL
+  LD_ONE --> TBL
+  LD_ALL -. "--with-bqml<br/>(sql/bqml_pipeline.sql)" .-> VIEW
+  LD_ALL -. "--with-bqml" .-> MODEL
+  TBL --> API
+  VIEW --> API
+  MODEL --> API
   TBL --> AGENT
+  VIEW --> AGENT
   MODEL --> AGENT
+  API --> WEBUI
+  API --> IOS
+  API --> AND
 ```
 
 ### Model Training Code (BigQuery ML — Section 13 Compliant)
@@ -432,7 +447,9 @@ sql/02_train_and_evaluate.sql                     Standalone Section 13 training
 agent/bq_tools.py                                 BigQuery ML tools (`build_intervention_plan`, `get_model_evaluation`, `inspect_state_data`).
 agent/rules.py                                    Attribution-driven intervention matching + Double-Jeopardy guardrails.
 agent/README.md                                   Agent implementation guide and remaining ADK/MCP checklist.
-web/                                              Cloud Run Node.js 22 geospatial explorer & Equity Audit UI (see web/README.md).
+web/                                              Cloud Run Node.js 22 API (`openapi.yaml`, `/api/v1/*`) & Web Explorer (see web/README.md).
+ios/                                              Native iOS 17+ SwiftUI + MapKit app consuming the shared Cloud Run API (see ios/README.md).
+android/                                          Native Android (API 26+) Kotlin + Jetpack Compose app consuming the shared Cloud Run API (see android/README.md).
 ```
 
 ---

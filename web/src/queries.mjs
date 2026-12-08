@@ -427,10 +427,22 @@ async function tryFetchBqmlBundle(project, dataset) {
   }
 }
 
-export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
+export async function fetchStateOverview(
+  stateCode,
+  { datasetOverride, includeGeometry = true, simplifyMeters = 0 } = {}
+) {
   const project = assertSafeIdentifier(CONFIG.projectId, 'projectId');
   const dataset = assertSafeIdentifier(datasetOverride || datasetNameForState(stateCode), 'dataset');
   const fq = `${project}.${dataset}`;
+
+  const safeSimplify = Number.isFinite(Number(simplifyMeters))
+    ? Math.max(0, Math.min(2000, Math.round(Number(simplifyMeters))))
+    : 0;
+  const geomSelect = includeGeometry
+    ? safeSimplify > 0
+      ? `ST_ASGEOJSON(ST_SIMPLIFY(a.tract_geom, ${safeSimplify})) AS tract_geojson`
+      : `ST_ASGEOJSON(a.tract_geom) AS tract_geojson`
+    : `CAST(NULL AS STRING) AS tract_geojson`;
 
   const tractsSql = `
     WITH clinic_dist AS (
@@ -518,7 +530,7 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
       u.data_provenance AS cdc_provenance,
       a.data_provenance AS acs_provenance,
       b.data_provenance AS fcc_provenance,
-      ST_ASGEOJSON(a.tract_geom) AS tract_geojson
+      ${geomSelect}
     FROM \`${fq}.cdc_tract_health_utilization\` AS u
     INNER JOIN \`${fq}.acs_income_and_device_ownership\` AS a USING (census_tract_geoid)
     INNER JOIN \`${fq}.fcc_broadband_coverage_by_tract\` AS b USING (census_tract_geoid)
@@ -689,10 +701,13 @@ export async function fetchStateOverview(stateCode, { datasetOverride } = {}) {
     },
     equityAudit: buildEquityAudit(tracts),
     countyDecisions: buildCountyDecisions(tracts),
-    tractsGeoJson: {
-      type: 'FeatureCollection',
-      features: geoFeatures,
-    },
+    tracts,
+    tractsGeoJson: includeGeometry
+      ? {
+          type: 'FeatureCollection',
+          features: geoFeatures,
+        }
+      : null,
     facilities: facilitiesRes.rows,
     closures: closuresRes.rows,
   };

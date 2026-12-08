@@ -4,7 +4,7 @@ Interactive geospatial, BigQuery ML explainability, and Equity Audit web applica
 
 ## Architecture
 
-- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`, `src/config.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_DISTANCE`, spatial facility/closure joins) with gzip compression and 5-minute TTL caching.
+- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`, `src/allocation.mjs`, `src/config.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_SIMPLIFY`, `ST_DISTANCE`, spatial facility/closure joins) with gzip compression, `ETag`/`304` HTTP caching, CORS, versioned `/api/v1/*` mobile endpoints, shared budget allocation (`POST /api/v1/states/:code/allocate`), OpenAPI 3.1 contract (`openapi.yaml`), and 5-minute TTL caching.
 - **Section 13 BigQuery ML Integration**: Automatically detects `checkup_gap_model` in each state's dataset (trained via `bash scripts/load_all_states.sh --with-bqml` using `sql/bqml_pipeline.sql`) and queries:
   - `ML.EVALUATE` (MAE, RMSE, $R^2$, explained variance)
   - `ML.GLOBAL_EXPLAIN` (statewide driver ranking)
