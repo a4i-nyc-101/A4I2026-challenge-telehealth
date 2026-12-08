@@ -7,6 +7,13 @@ from .bq_explain_tool import (
     TractInterventionPlan,
     ExplainPredictResponse,
 )
+from .routes_tool import (
+    GoogleMapsRoutesClient,
+    calculate_real_drive_time_and_road_distance,
+    evaluate_healthcare_transit_access,
+    RouteMetrics,
+    FacilityDriveComparison,
+)
 
 __all__ = [
     "BigQueryExplainPredictTool",
@@ -14,4 +21,9 @@ __all__ = [
     "FeatureAttribution",
     "TractInterventionPlan",
     "ExplainPredictResponse",
+    "GoogleMapsRoutesClient",
+    "calculate_real_drive_time_and_road_distance",
+    "evaluate_healthcare_transit_access",
+    "RouteMetrics",
+    "FacilityDriveComparison",
 ]
