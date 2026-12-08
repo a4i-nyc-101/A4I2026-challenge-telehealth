@@ -1555,9 +1555,8 @@ async function bootstrap() {
       )
       .join('');
 
-    // Notice: Server-side proxy in /api/chat automatically routes to AGENT_API_URL.
-    // Client-side direct fetch is only used if explicitly saved by user.
-    const savedUrl = localStorage.getItem(STORAGE_KEY_AGENT_URL) || '';
+    // Pre-populate live agent URL if saved in localStorage or configured via AGENT_API_URL
+    const savedUrl = localStorage.getItem(STORAGE_KEY_AGENT_URL) || cfg.agentApiUrl || '';
     if (savedUrl) {
       setLiveAgentMode(savedUrl, { persist: false });
     }
