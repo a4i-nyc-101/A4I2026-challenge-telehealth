@@ -1,17 +1,34 @@
-"""BigQuery-backed custom tools for Mississippi Track 2."""
-import json
+"""BigQuery-backed custom tools aligned with Section 13 of the A4I Telehealth notebook.
+
+Queries the unified 9-feature Section 13 `v_tract_training_features` view and
+`checkup_gap_model` (`LINEAR_REG`, `l2_reg = 0.1`, `enable_global_explain = TRUE`)
+from either multi-state datasets (`a4i_telehealth_<state>`) or single-state `a4i_telehealth`.
+"""
 import os
 from google.cloud import bigquery
 from .rules import recommend_intervention
 
-PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
-DATASET = os.getenv("BQ_DATASET", "a4i_telehealth")
+PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT") or os.getenv("GCP_PROJECT", "")
+STATE = os.getenv("STATE_CODE", "MS").strip().upper()
+DATASET = os.getenv("BQ_DATASET", f"a4i_telehealth_{STATE.lower()}")
 MODEL = os.getenv("BQ_MODEL", "checkup_gap_model")
 VIEW = os.getenv("BQ_TRAINING_VIEW", "v_tract_training_features")
-STATE = os.getenv("STATE_CODE", "MS")
+LOCATION = os.getenv("A4I_LOCATION", "US")
+
+LEAKAGE_OR_COLLINEAR_COLS = {
+    "routine_checkup_within_1yr_pct",
+    "state_mean_checkup_pct",
+    "satellite_only_bsl_count",
+}
+
 
 def _client():
-    return bigquery.Client(project=PROJECT, location="US")
+    if not PROJECT:
+        raise RuntimeError(
+            "Set GOOGLE_CLOUD_PROJECT (or GCP_PROJECT) before invoking BigQuery tools."
+        )
+    return bigquery.Client(project=PROJECT, location=LOCATION)
+
 
 def _jsonable(value):
     if hasattr(value, "item"):
@@ -23,6 +40,7 @@ def _jsonable(value):
         return value.isoformat()
     return value
 
+
 def build_intervention_plan(
     top_n: int = 15,
     county_name: str = "",
@@ -30,12 +48,12 @@ def build_intervention_plan(
     tablet_kit_per_household_usd: float = 0,
     households_per_tablet_tract: int = 100,
 ) -> dict:
-    """Predict and explain tract-level gaps, then match broadband/device interventions.
+    """Predict and explain tract-level checkup gaps via ML.EXPLAIN_PREDICT, then match interventions.
 
     Dollar costs are optional. Zero means no verified unit-cost assumption was supplied.
     """
-    if not 1 <= int(top_n) <= 65:
-        return {"error": "top_n must be between 1 and 65 for the Mississippi starter pack."}
+    if not 1 <= int(top_n) <= 150:
+        return {"error": "top_n must be between 1 and 150."}
 
     sql = f"""
     WITH explained AS (
@@ -51,60 +69,65 @@ def build_intervention_plan(
         no_vehicle_share,
         poverty_rate,
         uninsured_adults_pct,
-        diabetes_pct,
-        hypertension_pct,
-        nearest_active_clinic_km,
         nearest_safety_net_km,
         top_feature_attributions
       FROM ML.EXPLAIN_PREDICT(
         MODEL `{PROJECT}.{DATASET}.{MODEL}`,
         (SELECT * FROM `{PROJECT}.{DATASET}.{VIEW}`),
-        STRUCT(5 AS top_k_features)
+        STRUCT(4 AS top_k_features)
       )
+    ),
+    clinic_dist AS (
+      SELECT
+        a.census_tract_geoid,
+        ROUND(MIN(ST_DISTANCE(ST_CENTROID(a.tract_geom), f.facility_geom)) / 1000.0, 2)
+          AS nearest_active_clinic_km
+      FROM `{PROJECT}.{DATASET}.acs_income_and_device_ownership` AS a
+      LEFT JOIN `{PROJECT}.{DATASET}.active_health_facilities_registry` AS f
+        ON a.state_code = f.state_code
+      WHERE a.state_code = @state
+      GROUP BY a.census_tract_geoid
     ),
     closure_dist AS (
       SELECT
         a.census_tract_geoid,
         ROUND(MIN(ST_DISTANCE(ST_CENTROID(a.tract_geom), c.closure_geom)) / 1000.0, 2)
-          AS nearest_closure_km
-      FROM `{PROJECT}.{DATASET}.acs_income_and_device_ownership` a
-      LEFT JOIN `{PROJECT}.{DATASET}.historical_facility_closures_10yr` c
+          AS nearest_closure_km,
+        COUNTIF(ST_DISTANCE(ST_CENTROID(a.tract_geom), c.closure_geom) <= 25000)
+          AS closures_within_25km
+      FROM `{PROJECT}.{DATASET}.acs_income_and_device_ownership` AS a
+      LEFT JOIN `{PROJECT}.{DATASET}.historical_facility_closures_10yr` AS c
         ON a.state_code = c.state_code
       WHERE a.state_code = @state
       GROUP BY a.census_tract_geoid
-    ),
-    joined AS (
-      SELECT
-        e.*,
-        cd.nearest_closure_km,
-        a.audit_black_share,
-        a.audit_hispanic_share,
-        a.audit_asian_share,
-        a.audit_indigenous_share,
-        a.audit_white_share
-      FROM explained e
-      LEFT JOIN closure_dist cd USING (census_tract_geoid)
-      LEFT JOIN `{PROJECT}.{DATASET}.acs_income_and_device_ownership` a
-        USING (census_tract_geoid)
     )
-    SELECT * FROM joined
-    WHERE (@county_name = '' OR CAST(census_tract_geoid AS STRING) IN (
-      SELECT census_tract_geoid FROM `{PROJECT}.{DATASET}.{VIEW}`
-      WHERE LOWER(CAST(census_tract_geoid AS STRING)) LIKE CONCAT('%', LOWER(@county_name), '%')
-    ))
-    ORDER BY predicted_gap_pts DESC
+    SELECT
+      e.*,
+      a.county_name,
+      a.county_fips,
+      a.total_population,
+      u.diabetes_pct,
+      u.hypertension_pct,
+      u.disability_pct,
+      cl.nearest_active_clinic_km,
+      cd.nearest_closure_km,
+      cd.closures_within_25km
+    FROM explained AS e
+    INNER JOIN `{PROJECT}.{DATASET}.acs_income_and_device_ownership` AS a
+      USING (census_tract_geoid)
+    INNER JOIN `{PROJECT}.{DATASET}.cdc_tract_health_utilization` AS u
+      USING (census_tract_geoid)
+    LEFT JOIN clinic_dist AS cl USING (census_tract_geoid)
+    LEFT JOIN closure_dist AS cd USING (census_tract_geoid)
+    WHERE a.state_code = @state
+      AND (@county_name = '' OR LOWER(a.county_name) LIKE CONCAT('%', LOWER(@county_name), '%'))
+    ORDER BY e.predicted_gap_pts DESC
     LIMIT @top_n
     """
-    # county_name filtering is intentionally not inferred from a field not guaranteed
-    # by the source contract; use blank for statewide ranking.
-    if county_name:
-        return {
-            "error": "County filtering is not enabled in this starter because the provided source contract does not guarantee a county-name column. Use statewide ranking or add a validated county mapping."
-        }
 
     job_config = bigquery.QueryJobConfig(query_parameters=[
         bigquery.ScalarQueryParameter("state", "STRING", STATE),
-        bigquery.ScalarQueryParameter("county_name", "STRING", ""),
+        bigquery.ScalarQueryParameter("county_name", "STRING", (county_name or "").strip()),
         bigquery.ScalarQueryParameter("top_n", "INT64", int(top_n)),
     ])
     rows = list(_client().query(sql, job_config=job_config).result())
@@ -121,36 +144,48 @@ def build_intervention_plan(
         decision = recommend_intervention(row)
         row["rank"] = rank
         row.update(decision)
-        row.pop("audit_black_share", None)
-        row.pop("audit_hispanic_share", None)
-        row.pop("audit_asian_share", None)
-        row.pop("audit_indigenous_share", None)
-        row.pop("audit_white_share", None)
         plans.append(row)
 
-    # Post-output audit: descriptive representation for the selected tracts.
+    # Post-output Equity Audit (Section 13 Trap 5): compare prioritized tracts vs. state baseline.
     audit_sql = f"""
       SELECT
-        COUNT(*) AS prioritized_tracts,
-        AVG(a.audit_black_share) AS avg_black_share,
-        AVG(a.audit_hispanic_share) AS avg_hispanic_share,
-        AVG(a.audit_asian_share) AS avg_asian_share,
-        AVG(a.audit_indigenous_share) AS avg_indigenous_share,
-        AVG(a.audit_white_share) AS avg_white_share
-      FROM `{PROJECT}.{DATASET}.acs_income_and_device_ownership` a
-      JOIN UNNEST(@geoids) AS geoid
-        ON a.census_tract_geoid = geoid
+        cohort,
+        COUNT(*) AS tract_count,
+        ROUND(AVG(IF(b.rural_urban_context = 'Rural', 1.0, 0.0)), 4) AS rural_share,
+        ROUND(AVG(a.poverty_rate), 4) AS avg_poverty_rate,
+        ROUND(AVG(a.no_vehicle_rate), 4) AS avg_no_vehicle_rate,
+        ROUND(AVG(a.audit_black_share), 4) AS avg_black_share,
+        ROUND(AVG(a.audit_hispanic_share), 4) AS avg_hispanic_share,
+        ROUND(AVG(a.audit_asian_share), 4) AS avg_asian_share,
+        ROUND(AVG(a.audit_indigenous_share), 4) AS avg_indigenous_share,
+        ROUND(AVG(a.audit_white_share), 4) AS avg_white_share
+      FROM (
+        SELECT 'prioritized_tracts' AS cohort, geoid AS census_tract_geoid
+        FROM UNNEST(@geoids) AS geoid
+        UNION ALL
+        SELECT 'state_baseline' AS cohort, census_tract_geoid
+        FROM `{PROJECT}.{DATASET}.acs_income_and_device_ownership`
+        WHERE state_code = @state
+      ) AS c
+      INNER JOIN `{PROJECT}.{DATASET}.acs_income_and_device_ownership` AS a
+        USING (census_tract_geoid)
+      INNER JOIN `{PROJECT}.{DATASET}.fcc_broadband_coverage_by_tract` AS b
+        USING (census_tract_geoid)
+      GROUP BY cohort
     """
     audit = {}
     if plans:
         audit_job = _client().query(
             audit_sql,
             job_config=bigquery.QueryJobConfig(query_parameters=[
-                bigquery.ArrayQueryParameter("geoids", "STRING", [p["census_tract_geoid"] for p in plans])
-            ])
+                bigquery.ArrayQueryParameter("geoids", "STRING", [p["census_tract_geoid"] for p in plans]),
+                bigquery.ScalarQueryParameter("state", "STRING", STATE),
+            ]),
         )
-        audit_row = next(iter(audit_job.result()))
-        audit = {k: _jsonable(v) for k, v in dict(audit_row.items()).items()}
+        for audit_row in audit_job.result():
+            rec = {k: _jsonable(v) for k, v in dict(audit_row.items()).items()}
+            cohort = rec.pop("cohort")
+            audit[cohort] = rec
 
     costs_supplied = wireline_subsidy_per_tract_usd > 0 or tablet_kit_per_household_usd > 0
     if costs_supplied:
@@ -169,7 +204,7 @@ def build_intervention_plan(
 
     return {
         "state": STATE,
-        "track": "Track 2 — This Grant Cycle",
+        "county_filter": (county_name or "").strip() or None,
         "dataset": f"{PROJECT}.{DATASET}",
         "model": f"{PROJECT}.{DATASET}.{MODEL}",
         "ranked_tracts": plans,
@@ -181,22 +216,61 @@ def build_intervention_plan(
             "No unit costs were supplied. This is a ranked intervention plan, not a dollar allocation."
         ),
         "data_provenance": {
-            "cdc_checkup": "Empirical CDC PLACES",
-            "acs_household_access": "Empirical US Census ACS",
+            "cdc_checkup": "Empirical CDC PLACES (cwsq-ngmh)",
+            "acs_household_access": "Empirical US Census ACS 5-Year",
             "fcc_bsl_counts": "Modeled from FCC BDC benchmarks",
-            "facilities": "CMS NPPES Type-2 organizations plus HRSA context",
+            "facilities": "CMS NPPES Type-2 organizations plus HRSA HPSA context",
+            "closures": "UNC Sheps Center + deactivated CMS Type-2 NPIs",
         },
         "model_caveat": "Predictions are prioritization signals from a small state sample, not causal estimates or clinical advice.",
     }
 
-def get_model_evaluation() -> dict:
-    """Return the model evaluation metrics from BigQuery ML."""
-    sql = f"SELECT * FROM ML.EVALUATE(MODEL `{PROJECT}.{DATASET}.{MODEL}`)"
-    rows = list(_client().query(sql).result())
-    return {"metrics": [{k: _jsonable(v) for k, v in dict(r.items()).items()} for r in rows]}
 
-def inspect_ms_data() -> dict:
-    """Return row counts for the five Mississippi source tables."""
+def get_model_evaluation() -> dict:
+    """Return ML.EVALUATE metrics, ML.GLOBAL_EXPLAIN weights, and Section 13 hygiene checks."""
+    client = _client()
+    eval_sql = f"""
+      SELECT
+        ROUND(mean_absolute_error, 3) AS mae,
+        ROUND(SQRT(mean_squared_error), 3) AS rmse,
+        ROUND(r2_score, 3) AS r2_score,
+        ROUND(explained_variance, 3) AS explained_variance
+      FROM ML.EVALUATE(MODEL `{PROJECT}.{DATASET}.{MODEL}`)
+    """
+    global_sql = f"""
+      SELECT feature, ROUND(attribution, 3) AS attribution
+      FROM ML.GLOBAL_EXPLAIN(MODEL `{PROJECT}.{DATASET}.{MODEL}`)
+      ORDER BY attribution DESC
+    """
+    feature_sql = f"""
+      SELECT input AS feature_name
+      FROM ML.FEATURE_INFO(MODEL `{PROJECT}.{DATASET}.{MODEL}`)
+      ORDER BY input
+    """
+
+    eval_rows = [{k: _jsonable(v) for k, v in dict(r.items()).items()} for r in client.query(eval_sql).result()]
+    global_rows = [{k: _jsonable(v) for k, v in dict(r.items()).items()} for r in client.query(global_sql).result()]
+    trained_features = [str(r["feature_name"]) for r in client.query(feature_sql).result()]
+
+    audit_violations = [f for f in trained_features if f.startswith("audit_")]
+    leakage_violations = [f for f in trained_features if f in LEAKAGE_OR_COLLINEAR_COLS]
+
+    return {
+        "model": f"{PROJECT}.{DATASET}.{MODEL}",
+        "metrics": eval_rows,
+        "global_explain": global_rows,
+        "hygiene_check": {
+            "trained_features": trained_features,
+            "zero_audit_columns_verified": len(audit_violations) == 0,
+            "zero_leakage_or_collinear_verified": len(leakage_violations) == 0,
+            "audit_violations": audit_violations,
+            "leakage_violations": leakage_violations,
+        },
+    }
+
+
+def inspect_state_data() -> dict:
+    """Return row counts for the five source tables in the active state dataset."""
     tables = [
         "cdc_tract_health_utilization",
         "acs_income_and_device_ownership",
@@ -205,13 +279,18 @@ def inspect_ms_data() -> dict:
         "historical_facility_closures_10yr",
     ]
     counts = {}
+    client = _client()
     for table in tables:
         q = f"SELECT COUNT(*) AS n FROM `{PROJECT}.{DATASET}.{table}` WHERE state_code = @state"
-        # Facility and closure tables also carry state_code per challenge contract.
-        result = next(iter(_client().query(
-            q, job_config=bigquery.QueryJobConfig(
+        result = next(iter(client.query(
+            q,
+            job_config=bigquery.QueryJobConfig(
                 query_parameters=[bigquery.ScalarQueryParameter("state", "STRING", STATE)]
-            )
+            ),
         ).result()))
         counts[table] = int(result["n"])
     return {"project": PROJECT, "dataset": DATASET, "state": STATE, "row_counts": counts}
+
+
+# Backwards-compatible alias for earlier MS-only tool callers
+inspect_ms_data = inspect_state_data
