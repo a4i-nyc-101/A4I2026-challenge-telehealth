@@ -27,6 +27,19 @@
       </div>
 
       <div class="topbar-controls">
+        <nav class="ui-switcher" aria-label="Workspace view">
+          <a href="/agent" id="nav-agent-link" class="ui-switch-tab">
+            <span class="ui-switch-dot" aria-hidden="true"></span>
+            Agent Assistant
+          </a>
+          <a href="/console" id="nav-console-link" class="ui-switch-tab">
+            Executive Console
+          </a>
+          <a href="/" id="nav-explorer-link" class="ui-switch-tab active" aria-current="page">
+            Data Explorer
+          </a>
+        </nav>
+
         <div class="bq-pill audit-safe-pill" id="audit-guard-pill" title="Verified via BigQuery ML.FEATURE_INFO">
           <span class="status-dot"></span>
           <span id="audit-guard-text">0 audit_* cols in BQML</span>
@@ -40,10 +53,6 @@
         <div class="bq-pill" id="bq-source-pill" title="Live BigQuery backend dataset">
           <span id="bq-source-text">BigQuery</span>
         </div>
-
-        <a href="/console.html" class="btn-primary" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; padding:7px 12px; background:linear-gradient(135deg, #1e293b, #0f172a); color:#38bdf8; border:1px solid #38bdf8; border-radius:6px; font-weight:600; font-size:12px;" title="Switch to the Dark Executive Decision Console">
-          <span>⚡ Executive Console</span>
-        </a>
 
         <button id="refresh-btn" class="btn-secondary" title="Bypass cache and re-query BigQuery">
           Refresh BQ
@@ -274,7 +283,6 @@
             </form>
           </div>
         </div>
-        </div>
       </aside>
     </main>
 
@@ -369,8 +377,12 @@
         <div class="proposal-toolbar">
           <div class="budget-control">
             <label for="budget-slider" class="field-label">Regional Grant Budget:</label>
-            <input type="range" id="budget-slider" min="500000" max="5000000" step="100000" value="1800000" />
+            <input type="range" id="budget-slider" min="250000" max="5000000" step="50000" value="1800000" />
             <strong id="budget-display" class="budget-readout">$1,800,000</strong>
+            <label class="toggle-row" style="margin-left:10px;">
+              <input type="checkbox" id="budget-rural-only" />
+              <span>Rural tracts only</span>
+            </label>
           </div>
           <div style="display:flex;gap:8px;">
             <button id="copy-proposal-btn" class="btn-secondary">Copy Markdown Proposal</button>

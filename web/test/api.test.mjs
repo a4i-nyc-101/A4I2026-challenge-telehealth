@@ -163,6 +163,13 @@ describe('Mobile-ready Cloud Run API', () => {
     const ruralPlan = computeBudgetAllocation(SAMPLE_STATE_DATA, { budgetUsd: 500000, ruralOnly: true });
     assert.equal(ruralPlan.fundedTractCount, 1);
     assert.equal(ruralPlan.fundedRuralPct, 100);
+
+    const cappedPlan = computeBudgetAllocation(SAMPLE_STATE_DATA, {
+      budgetUsd: 500000,
+      tierCaps: { mobile_van: 0 },
+    });
+    assert.equal(cappedPlan.fundedTractCount, 1);
+    assert.equal(cappedPlan.fundedTracts[0].intervention_tier, 'tablet_kit');
   });
 
   it('serves OpenAPI spec at /api/openapi.yaml', async () => {
@@ -170,5 +177,74 @@ describe('Mobile-ready Cloud Run API', () => {
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.match(text, /openapi: 3\.1\.0/);
+  });
+
+  it('serves all three UI entry points: / (Data Explorer), /console (Executive Console), and /agent (Agent Assistant)', async () => {
+    const explorerRes = await fetch(`${baseUrl}/`);
+    assert.equal(explorerRes.status, 200);
+    const explorerHtml = await explorerRes.text();
+    assert.match(explorerHtml, /href="\/agent"/);
+    assert.match(explorerHtml, /href="\/console"/);
+
+    const explorerAliasRes = await fetch(`${baseUrl}/explorer`);
+    assert.equal(explorerAliasRes.status, 200);
+
+    const consoleRes = await fetch(`${baseUrl}/console`);
+    assert.equal(consoleRes.status, 200);
+    const consoleHtml = await consoleRes.text();
+    assert.match(consoleHtml, /Executive &amp; Field Operations Console/);
+    assert.match(consoleHtml, /href="\/agent"/);
+    assert.match(consoleHtml, /href="\/"/);
+
+    const agentRes = await fetch(`${baseUrl}/agent`);
+    assert.equal(agentRes.status, 200);
+    const agentHtml = await agentRes.text();
+    assert.match(agentHtml, /Telehealth Policy Agent/);
+    assert.match(agentHtml, /Budget Allocator/);
+    assert.match(agentHtml, /id="budgetSlider"/);
+    assert.match(agentHtml, /src="\/agent\.js"/);
+    assert.match(agentHtml, /href="\/console"/);
+    assert.match(agentHtml, /href="\/"/);
+
+    const agentSlashRes = await fetch(`${baseUrl}/agent/`);
+    assert.equal(agentSlashRes.status, 200);
+
+    const agentJsRes = await fetch(`${baseUrl}/agent.js`);
+    assert.equal(agentJsRes.status, 200);
+    assert.match(agentJsRes.headers.get('content-type') || '', /javascript/);
+  });
+
+  it('serves live BigQuery-grounded policy responses via POST /api/v1/chat', async () => {
+    const djRes = await fetch(`${baseUrl}/api/v1/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Which tracts are double-jeopardy offline deserts?', stateCode: 'MS' }),
+    });
+    assert.equal(djRes.status, 200);
+    const djJson = await djRes.json();
+    assert.equal(djJson.ok, true);
+    assert.equal(djJson.grounded, true);
+    assert.match(djJson.response, /28083950100/);
+
+    const memoRes = await fetch(`${baseUrl}/api/v1/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Draft a $200,000 grant allocation memo', stateCode: 'MS' }),
+    });
+    assert.equal(memoRes.status, 200);
+    const memoJson = await memoRes.json();
+    assert.equal(memoJson.ok, true);
+    assert.match(memoJson.memoMarkdown || '', /28083950100/);
+    assert.match(memoJson.response, /\$165,000/);
+
+    const tractRes = await fetch(`${baseUrl}/api/v1/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Audit tract 28083950100', stateCode: 'MS' }),
+    });
+    assert.equal(tractRes.status, 200);
+    const tractJson = await tractRes.json();
+    assert.match(tractJson.response, /Tract Audit: 28083950100/);
+    assert.match(tractJson.response, /ML\.EXPLAIN_PREDICT/);
   });
 });

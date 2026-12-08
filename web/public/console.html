@@ -37,11 +37,20 @@
       </div>
     </div>
     
-    <div class="flex items-center space-x-3 text-xs">
-      <!-- Switch to Deep BQML view -->
-      <a href="/" class="bg-slate-800 hover:bg-slate-700/80 text-sky-400 hover:text-sky-300 px-3.5 py-1.5 rounded-lg border border-slate-700 font-medium transition flex items-center gap-1.5 shadow-sm">
-        <span>🔬 Switch to Deep BQML Analytics</span>
-      </a>
+    <div class="flex flex-wrap items-center gap-3 text-xs">
+      <!-- Top-level UI Entry Point Switcher -->
+      <nav aria-label="Workspace view" class="inline-flex items-center bg-slate-950/80 border border-slate-700 rounded-lg p-0.5">
+        <a id="navAgentLink" href="/agent" class="px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          Agent Assistant
+        </a>
+        <a id="navConsoleLink" href="/console" aria-current="page" class="px-3 py-1.5 rounded-md font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm">
+          Executive Console
+        </a>
+        <a id="navExplorerLink" href="/" class="px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition">
+          Data Explorer
+        </a>
+      </nav>
 
       <!-- State picker -->
       <div class="flex items-center gap-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700">
@@ -66,7 +75,7 @@
           <span>Priority Triage Deserts</span>
           <span class="text-rose-400 text-sm">🚑</span>
         </div>
-        <div class="text-2xl font-bold text-white mt-1" id="kpiDeserts">5 Tracts</div>
+        <div class="text-2xl font-bold text-white mt-1" id="kpiDeserts">—</div>
         <div class="text-[11px] text-rose-400/90 mt-0.5">Need immediate Mobile Van dispatch</div>
       </div>
 
@@ -75,8 +84,8 @@
           <span>Broadband Subsidies</span>
           <span class="text-amber-400 text-sm">📡</span>
         </div>
-        <div class="text-2xl font-bold text-amber-300 mt-1" id="kpiBroadband">14 Tracts</div>
-        <div class="text-[11px] text-slate-400 mt-0.5">&gt;20% Unserved wireline homes</div>
+        <div class="text-2xl font-bold text-amber-300 mt-1" id="kpiBroadband">—</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">&gt;18% Unserved wireline homes</div>
       </div>
 
       <div class="bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/60">
@@ -84,17 +93,17 @@
           <span>Tablet Lending Kits</span>
           <span class="text-sky-400 text-sm">📱</span>
         </div>
-        <div class="text-2xl font-bold text-sky-400 mt-1" id="kpiTablets">1,200 Kits</div>
-        <div class="text-[11px] text-slate-400 mt-0.5">For high-poverty urban comparator tracts</div>
+        <div class="text-2xl font-bold text-sky-400 mt-1" id="kpiTablets">—</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">For high-device-gap tracts</div>
       </div>
 
       <div class="bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/60">
         <div class="flex items-center justify-between text-xs text-slate-400">
-          <span>Recommended Budget</span>
-          <span class="text-emerald-400 text-sm">💰</span>
+          <span>Active Safety-Net &amp; Closures</span>
+          <span class="text-emerald-400 text-sm">🏥</span>
         </div>
-        <div class="text-2xl font-bold text-emerald-400 mt-1">$1.80 M</div>
-        <div class="text-[11px] text-emerald-400/80 mt-0.5">Grounded in BigQuery ML triage</div>
+        <div class="text-2xl font-bold text-emerald-400 mt-1" id="kpiClinics">—</div>
+        <div class="text-[11px] text-emerald-400/80 mt-0.5" id="kpiClinicsSub">Grounded in BigQuery ML triage</div>
       </div>
     </div>
   </div>
@@ -242,6 +251,8 @@
     let gmap = null;
     let stateData = null;
     let selectedTract = null;
+    let activeTierFilter = 'ALL';
+    let lastMemoMarkdown = '';
 
     const ACTION_COLORS = {
       mobile_van: '#ef4444',      // Red
@@ -262,26 +273,60 @@
       { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0b1326' }] },
     ];
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function effectiveGap(t) {
+      const v = t.bqml_predicted_gap ?? t.checkup_gap_pct_pts;
+      return typeof v === 'number' && !Number.isNaN(v) ? v : 0;
+    }
+
+    function updateNavLinks(stateCode) {
+      const qs = `?state=${encodeURIComponent(stateCode)}`;
+      document.getElementById('navAgentLink').href = `/agent${qs}`;
+      document.getElementById('navConsoleLink').href = `/console${qs}`;
+      document.getElementById('navExplorerLink').href = `/${qs}`;
+      const u = new URL(window.location.href);
+      u.searchParams.set('state', stateCode);
+      window.history.replaceState({}, '', u);
+    }
+
     async function initConsole() {
       lucide.createIcons();
       try {
         const stateRes = await fetch('/api/states');
         const cfg = await stateRes.json();
-        
+        const urlState = new URLSearchParams(window.location.search).get('state')?.toUpperCase();
+        const initialState = (cfg.states || []).some(s => s.code === urlState)
+          ? urlState
+          : (cfg.defaultState || 'MS');
+
         // Populate state dropdown
         const stateSelect = document.getElementById('stateSelect');
-        stateSelect.innerHTML = cfg.states.map(s => 
-          `<option value="${s.code}" ${s.code === 'MS' ? 'selected' : ''}>${s.name} (${s.code})</option>`
+        stateSelect.innerHTML = (cfg.states || []).map(s =>
+          `<option value="${escapeHtml(s.code)}" ${s.code === initialState ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.code)})</option>`
         ).join('');
 
         // Load Google Maps script
-        await loadGoogleMaps(cfg.googleMapsApiKey);
-        initGoogleMap();
+        if (cfg.googleMapsApiKey) {
+          await loadGoogleMaps(cfg.googleMapsApiKey);
+          initGoogleMap();
+        } else {
+          document.getElementById('map-loader').innerHTML =
+            '<span class="text-amber-300">GOOGLE_MAPS_API_KEY not configured — switch to <a href="/agent" class="underline font-semibold">Agent Assistant</a> for Leaflet map.</span>';
+        }
 
         // Load initial state data
-        await loadState('MS');
+        await loadState(initialState);
       } catch (err) {
         console.error('Failed to init console:', err);
+        document.getElementById('map-loader').textContent = `Initialization error: ${err.message}`;
       }
     }
 
@@ -297,6 +342,22 @@
       });
     }
 
+    function applyMapStyle() {
+      if (!gmap) return;
+      gmap.data.setStyle((feature) => {
+        const tier = feature.getProperty('intervention_tier') || 'baseline_monitor';
+        const visible = activeTierFilter === 'ALL' || tier === activeTierFilter;
+        const color = ACTION_COLORS[tier] || '#3b82f6';
+        return {
+          visible,
+          fillColor: color,
+          fillOpacity: 0.65,
+          strokeColor: '#f8fafc',
+          strokeWeight: 1,
+        };
+      });
+    }
+
     function initGoogleMap() {
       gmap = new google.maps.Map(document.getElementById('exec-map'), {
         center: { lat: 33.4, lng: -90.45 },
@@ -306,16 +367,7 @@
         mapTypeControl: false,
       });
 
-      gmap.data.setStyle((feature) => {
-        const tier = feature.getProperty('matched_tier') || 'mobile_van';
-        const color = ACTION_COLORS[tier] || '#ef4444';
-        return {
-          fillColor: color,
-          fillOpacity: 0.65,
-          strokeColor: '#f8fafc',
-          strokeWeight: 1,
-        };
-      });
+      applyMapStyle();
 
       gmap.data.addListener('click', (event) => {
         const geoid = event.feature.getProperty('census_tract_geoid');
@@ -323,69 +375,113 @@
       });
     }
 
+    function renderKpis(data) {
+      const s = data.summary || {};
+      const tc = s.tierCounts || {};
+      document.getElementById('kpiDeserts').textContent = `${tc.mobile_van || s.doubleJeopardyCount || 0} Tracts`;
+      document.getElementById('kpiBroadband').textContent = `${tc.wireline_subsidy || 0} Tracts`;
+      document.getElementById('kpiTablets').textContent = `${tc.tablet_kit || 0} Tracts`;
+      document.getElementById('kpiClinics').textContent = `${s.safetyNetCount ?? 0} Active`;
+      document.getElementById('kpiClinicsSub').textContent = `${s.closuresCount ?? 0} closures (10-yr) • ${s.totalTracts ?? 0} tracts`;
+    }
+
     async function loadState(code) {
+      selectedTract = null;
+      updateNavLinks(code);
       document.getElementById('map-loader').classList.remove('hidden');
       try {
-        const res = await fetch(`/api/states/${code}/data`);
+        const res = await fetch(`/api/states/${encodeURIComponent(code)}/data`);
         stateData = await res.json();
+        if (!res.ok) throw new Error(stateData.error || `HTTP ${res.status}`);
 
-        // Clear existing features
-        gmap.data.forEach(f => gmap.data.remove(f));
+        renderKpis(stateData);
 
-        if (stateData.tractsGeoJson) {
-          gmap.data.addGeoJson(stateData.tractsGeoJson);
-          fitMap(stateData.tractsGeoJson.features);
+        if (gmap) {
+          gmap.data.forEach(f => gmap.data.remove(f));
+          if (stateData.tractsGeoJson) {
+            gmap.data.addGeoJson(stateData.tractsGeoJson);
+            applyMapStyle();
+            fitMap(stateData.tractsGeoJson.features);
+          }
         }
 
         renderActionCards(stateData.tracts || []);
       } catch (err) {
         console.error('Failed to load state data:', err);
       } finally {
-        document.getElementById('map-loader').classList.add('hidden');
+        if (gmap) document.getElementById('map-loader').classList.add('hidden');
+      }
+    }
+
+    function extendBoundsFromGeometry(bounds, geometry) {
+      if (!geometry) return;
+      if (geometry.type === 'Polygon') {
+        for (const ring of geometry.coordinates || []) {
+          for (const c of ring) bounds.extend({ lat: c[1], lng: c[0] });
+        }
+      } else if (geometry.type === 'MultiPolygon') {
+        for (const poly of geometry.coordinates || []) {
+          for (const ring of poly) {
+            for (const c of ring) bounds.extend({ lat: c[1], lng: c[0] });
+          }
+        }
+      } else if (geometry.type === 'GeometryCollection') {
+        for (const g of geometry.geometries || []) extendBoundsFromGeometry(bounds, g);
       }
     }
 
     function fitMap(features) {
+      if (!gmap || !features?.length) return;
       const bounds = new google.maps.LatLngBounds();
-      features.forEach(f => {
-        const coords = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates[0][0];
-        coords.forEach(c => bounds.extend({ lat: c[1], lng: c[0] }));
-      });
-      gmap.fitBounds(bounds);
+      features.forEach(f => extendBoundsFromGeometry(bounds, f.geometry));
+      if (!bounds.isEmpty()) gmap.fitBounds(bounds);
     }
 
     function renderActionCards(tracts) {
       const grid = document.getElementById('actionCardsGrid');
-      // Sort tracts by shortfall
-      const topTracts = [...tracts].sort((a,b) => (b.checkup_deficit_gap_pts || 0) - (a.checkup_deficit_gap_pts || 0)).slice(0, 6);
+      const filtered = activeTierFilter === 'ALL'
+        ? tracts
+        : tracts.filter(t => t.intervention_tier === activeTierFilter);
+
+      const topTracts = [...filtered]
+        .sort((a, b) => effectiveGap(b) - effectiveGap(a))
+        .slice(0, 6);
+
+      if (!topTracts.length) {
+        grid.innerHTML = '<div class="col-span-full text-xs text-slate-400 p-4 text-center">No communities match the selected intervention filter.</div>';
+        return;
+      }
 
       grid.innerHTML = topTracts.map(t => {
-        const tier = t.matched_tier || 'mobile_van';
-        const color = ACTION_COLORS[tier] || '#ef4444';
+        const tier = t.intervention_tier || 'baseline_monitor';
+        const color = ACTION_COLORS[tier] || '#3b82f6';
         const label = tier === 'mobile_van' ? '🔴 Mobile Van Dispatch' :
                       tier === 'wireline_subsidy' ? '🟠 Fixed Broadband Subsidy' :
-                      tier === 'tablet_kit' ? '🔵 Cellular Tablet Lending' : '🟣 Telehealth Kiosk';
+                      tier === 'tablet_kit' ? '🔵 Cellular Tablet Lending' :
+                      tier === 'telehealth_kiosk' ? '🟣 Library Telehealth Kiosk' :
+                      '🟢 Baseline Monitoring';
+        const gap = effectiveGap(t);
 
         return `
-          <div class="bg-slate-900/80 hover:bg-slate-900 border border-slate-700/80 hover:border-sky-500 rounded-xl p-3 cursor-pointer transition flex flex-col justify-between" onclick="selectTractByGeoid('${t.census_tract_geoid}')">
+          <div class="bg-slate-900/80 hover:bg-slate-900 border border-slate-700/80 hover:border-sky-500 rounded-xl p-3 cursor-pointer transition flex flex-col justify-between" onclick="selectTractByGeoid('${escapeHtml(t.census_tract_geoid)}')">
             <div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-slate-100">${t.county_name || 'County'}</span>
+                <span class="text-xs font-bold text-slate-100">${escapeHtml(t.county_name || 'County')}</span>
                 <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full" style="background:${color}22; color:${color}; border:1px solid ${color}44;">
-                  +${(t.checkup_deficit_gap_pts || 0).toFixed(1)} pt shortfall
+                  ${gap >= 0 ? '+' : ''}${gap.toFixed(1)} pt shortfall
                 </span>
               </div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Tract ${t.census_tract_geoid} • ${t.rural_urban_label || 'Rural'}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Tract ${escapeHtml(t.census_tract_geoid)} • ${escapeHtml(t.rural_urban_context || 'Rural')}</div>
               <div class="text-xs font-semibold mt-2.5" style="color:${color};">
                 ${label}
               </div>
-              <p class="text-[11px] text-slate-400 mt-1">
-                ${t.rationale || 'High offline isolation and primary care clinic deficit.'}
+              <p class="text-[11px] text-slate-400 mt-1 line-clamp-3">
+                ${escapeHtml(t.intervention_rationale || 'High offline isolation and primary care clinic deficit.')}
               </p>
             </div>
             <div class="mt-3 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
-              <span>Unserved BSL: <strong>${(t.unserved_bsl_share * 100 || 0).toFixed(0)}%</strong></span>
-              <span>Poverty: <strong>${(t.poverty_rate * 100 || 0).toFixed(0)}%</strong></span>
+              <span>Unserved BSL: <strong>${((t.unserved_bsl_share || 0) * 100).toFixed(0)}%</strong></span>
+              <span>Poverty: <strong>${((t.poverty_rate || 0) * 100).toFixed(0)}%</strong></span>
               <span class="text-sky-400 font-medium">Ask Assistant &rarr;</span>
             </div>
           </div>
@@ -399,7 +495,7 @@
       if (!tract) return;
       selectedTract = tract;
 
-      const q = `Audit tract ${tract.census_tract_geoid} in ${tract.county_name} County. Why does it need ${tract.matched_tier || 'an intervention'}?`;
+      const q = `Audit tract ${tract.census_tract_geoid} in ${tract.county_name}. Why was '${tract.intervention_label}' matched?`;
       document.getElementById('chatInput').value = q;
       submitChat(q);
     }
@@ -428,19 +524,21 @@
           body: JSON.stringify({
             prompt: text,
             stateCode: document.getElementById('stateSelect').value || 'MS',
+            selectedGeoid: selectedTract?.census_tract_geoid || null,
             selectedTract: selectedTract,
           })
         });
         const data = await res.json();
         document.getElementById(typingId)?.remove();
+        if (data.memoMarkdown) lastMemoMarkdown = data.memoMarkdown;
         appendChatBubble(data.response || 'No guidance returned.', 'bot');
       } catch (err) {
         document.getElementById(typingId)?.remove();
-        appendChatBubble(`Error reaching Care Navigator: ${err.message}`, 'bot');
+        appendChatBubble(`Error reaching Care Navigator: ${escapeHtml(err.message)}`, 'bot');
       }
     }
 
-    function appendChatBubble(htmlContent, sender) {
+    function appendChatBubble(content, sender) {
       const thread = document.getElementById('chatThread');
       const msg = document.createElement('div');
       msg.className = `flex gap-2.5 items-start text-xs ${sender === 'user' ? 'flex-row-reverse' : ''}`;
@@ -449,7 +547,7 @@
           ${sender === 'user' ? 'You' : 'AI'}
         </div>
         <div class="${sender === 'user' ? 'bg-indigo-600/90 text-white' : 'bg-slate-900 border border-slate-700 text-slate-200'} rounded-lg p-3 leading-relaxed shadow-sm max-w-[85%]">
-          ${htmlContent}
+          ${sender === 'user' ? escapeHtml(content) : content}
         </div>
       `;
       thread.appendChild(msg);
@@ -462,10 +560,28 @@
       submitChat(document.getElementById('chatInput').value);
     });
 
+    document.getElementById('chatThread').addEventListener('click', async (e) => {
+      const copyBtn = e.target.closest('.copy-memo-btn');
+      if (copyBtn && lastMemoMarkdown) {
+        try {
+          await navigator.clipboard.writeText(lastMemoMarkdown);
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => { copyBtn.textContent = orig; }, 1600);
+        } catch {}
+      }
+    });
+
     document.querySelectorAll('.quick-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         submitChat(btn.getAttribute('data-prompt'));
       });
+    });
+
+    document.getElementById('mapActionFilter').addEventListener('change', (e) => {
+      activeTierFilter = e.target.value;
+      applyMapStyle();
+      renderActionCards(stateData?.tracts || []);
     });
 
     document.getElementById('stateSelect').addEventListener('change', (e) => {

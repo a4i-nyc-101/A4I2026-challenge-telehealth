@@ -118,7 +118,14 @@ function sendJson(req, res, statusCode, payload, { extraHeaders = {}, cacheSecon
 }
 
 async function serveStatic(req, res, pathname) {
-  let relPath = pathname === '/' ? '/index.html' : pathname;
+  let relPath = pathname;
+  if (relPath === '/' || relPath === '/explorer' || relPath === '/explorer/') {
+    relPath = '/index.html';
+  } else if (relPath === '/console' || relPath === '/console/') {
+    relPath = '/console.html';
+  } else if (relPath === '/agent' || relPath === '/agent/') {
+    relPath = '/agent.html';
+  }
   relPath = decodeURIComponent(relPath);
   const resolved = path.resolve(PUBLIC_DIR, `.${relPath}`);
 
@@ -320,6 +327,7 @@ export function createAppServer({
             datasetPrefix: CONFIG.datasetPrefix,
             // Native mobile apps must use platform-restricted keys (Bundle ID / SHA-1) or MapKit/MapLibre
             googleMapsApiKey: isNativeMobile ? '' : CONFIG.googleMapsApiKey,
+            agentApiUrl: CONFIG.agentApiUrl,
             defaultState: states.some((s) => s.code === CONFIG.defaultState)
               ? CONFIG.defaultState
               : states[0]?.code || CONFIG.defaultState,
@@ -405,15 +413,34 @@ export function createAppServer({
         return sendJson(req, res, 200, plan);
       }
 
-      // Policy Assistant & Staff Care Navigator conversational endpoint
+      // Policy Assistant & Staff Care Navigator conversational endpoint (live BigQuery grounded)
       if (pathname === '/api/chat' && req.method === 'POST') {
         const payload = await readJsonBody(req);
-        const replyHtml = generateAssistantResponse({
+        const requestedState = validateStateCode(payload.stateCode) || CONFIG.defaultState;
+        let stateData = null;
+        try {
+          const cached = await getCachedStateData(requestedState, { includeGeometry: false });
+          stateData = cached.data;
+        } catch (err) {
+          console.warn(`[chat] Could not load live state data for ${requestedState}:`, err.message);
+        }
+
+        const result = generateAssistantResponse({
           prompt: payload.prompt || payload.message || '',
-          stateCode: payload.stateCode || CONFIG.defaultState,
+          stateCode: requestedState,
           selectedTract: payload.selectedTract || null,
+          selectedGeoid: payload.selectedGeoid || null,
+          countyFilter: payload.countyFilter || null,
+          stateData,
+          allocateFn: computeBudgetAllocation,
         });
-        return sendJson(req, res, 200, { response: replyHtml, ok: true });
+        return sendJson(req, res, 200, {
+          response: result.html,
+          memoMarkdown: result.memoMarkdown || null,
+          stateCode: requestedState,
+          grounded: Boolean(stateData),
+          ok: true,
+        });
       }
 
       if (pathname.startsWith('/api/')) {

@@ -46,6 +46,9 @@ fi
 if [[ -n "${ENABLED_STATES}" ]]; then
   ENV_VARS="${ENV_VARS},ENABLED_STATES=${ENABLED_STATES}"
 fi
+if [[ -n "${AGENT_API_URL:-}" ]]; then
+  ENV_VARS="${ENV_VARS},AGENT_API_URL=${AGENT_API_URL}"
+fi
 
 "${GCLOUD_BIN}" run deploy "${SERVICE_NAME}" \
   --project="${PROJECT_ID}" \
