@@ -8,17 +8,13 @@
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- Leaflet CSS & JS for Interactive Map -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
   <style>
     #map { height: 460px; border-radius: 0.75rem; z-index: 10; background: #0f172a; }
-    .leaflet-popup-content-wrapper { border-radius: 10px; box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.35); }
-    .leaflet-popup-content { margin: 11px 13px; }
+    .gm-style .gm-style-iw-c { border-radius: 10px !important; padding: 11px 13px !important; }
+    .gm-style .gm-style-iw-d { overflow: auto !important; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
     ::-webkit-scrollbar-thumb:hover { background: #64748b; }
@@ -46,7 +42,7 @@
       <nav aria-label="Workspace view" class="inline-flex items-center bg-slate-900/80 border border-slate-700 rounded-lg p-0.5">
         <a id="navAgentLink" href="/agent" aria-current="page" class="px-3 py-1.5 rounded-md font-semibold bg-indigo-600 text-white shadow-sm flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
-          Agent Assistant
+          Budget &amp; Equity
         </a>
         <a id="navExplorerLink" href="/" class="px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition">
           Deep Dive Data Explorer
