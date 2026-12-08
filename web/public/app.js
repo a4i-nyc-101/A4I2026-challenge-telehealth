@@ -159,6 +159,10 @@ const state = {
   scatterX: 'unserved_bsl_share',
   mapReady: false,
   lastProposalMarkdown: '',
+  routeMode: false,
+  routePointA: null,
+  routePointB: null,
+  routeResult: null,
 };
 
 let gmap = null;
@@ -167,6 +171,10 @@ let safetyNetMarkers = [];
 let otherFacMarkers = [];
 let closureMarkers = [];
 let closureCircles = [];
+let routeMarkerA = null;
+let routeMarkerB = null;
+let routeRoadPolyline = null;
+let routeStraightPolyline = null;
 const tractPropsByGeoid = new Map();
 
 // DOM refs
@@ -200,6 +208,12 @@ const el = {
   toggleClosureRings: document.getElementById('toggle-closure-rings'),
   toggleDesertsOnly: document.getElementById('toggle-deserts-only'),
   fitBoundsBtn: document.getElementById('fit-bounds-btn'),
+  routeModeBtn: document.getElementById('route-mode-btn'),
+  routeSwapBtn: document.getElementById('route-swap-btn'),
+  routeClearBtn: document.getElementById('route-clear-btn'),
+  routePointALabel: document.getElementById('route-point-a-label'),
+  routePointBLabel: document.getElementById('route-point-b-label'),
+  routeResultBox: document.getElementById('route-result-box'),
   mapStage: document.getElementById('map-stage'),
   hoverCard: document.getElementById('tract-hover-card'),
   mapLoading: document.getElementById('map-loading'),
@@ -432,7 +446,23 @@ function initGoogleMap() {
 
   gmap.data.addListener('click', (event) => {
     const geoid = event.feature.getProperty('census_tract_geoid');
-    if (geoid) selectTract(geoid, { fly: false });
+    if (!geoid) return;
+    if (state.routeMode) {
+      const p = tractPropsByGeoid.get(geoid) || {};
+      const center = getFeatureCentroid(event.feature, event.latLng);
+      if (center) {
+        pickRouteObject({
+          kind: 'tract',
+          id: geoid,
+          label: `Tract ${geoid} (${fmtCounty(p.county_name || '')})`,
+          lat: center.lat,
+          lng: center.lng,
+          noVehicleShare: Number(p.no_vehicle_rate) || 0,
+        });
+      }
+      return;
+    }
+    selectTract(geoid, { fly: false });
   });
 
   state.mapReady = true;
@@ -522,6 +552,16 @@ function updateMapSources({ fit = false } = {}) {
       },
     });
     marker.addListener('click', () => {
+      if (state.routeMode) {
+        pickRouteObject({
+          kind: 'facility',
+          id: f.facility_npi,
+          label: f.facility_name,
+          lat: f.latitude,
+          lng: f.longitude,
+        });
+        return;
+      }
       infoWindow.setContent(`
         <div style="font-family:Inter,sans-serif;max-width:250px;">
           <div class="popup-title">${escapeHtml(f.facility_name)}</div>
@@ -575,6 +615,16 @@ function updateMapSources({ fit = false } = {}) {
       },
     });
     marker.addListener('click', () => {
+      if (state.routeMode) {
+        pickRouteObject({
+          kind: 'closure',
+          id: c.facility_name,
+          label: `Closed (${c.closure_year}): ${c.facility_name}`,
+          lat: c.latitude,
+          lng: c.longitude,
+        });
+        return;
+      }
       infoWindow.setContent(`
         <div style="font-family:Inter,sans-serif;max-width:255px;">
           <div class="popup-title" style="color:#b91c1c;">Closed: ${escapeHtml(c.facility_name)}</div>
@@ -1284,6 +1334,7 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
   state.contextFilter = 'ALL';
   state.desertsOnly = false;
   state.selectedGeoid = null;
+  clearRouteSelection();
 
   el.contextSelect.value = 'ALL';
   el.toggleDesertsOnly.checked = false;
@@ -1397,6 +1448,298 @@ el.toggleDesertsOnly.addEventListener('change', (e) => {
 
 el.fitBoundsBtn.addEventListener('click', () => {
   if (state.data) fitGoogleMapToFeatures(getFilteredFeatures());
+});
+
+// ---------------------------------------------------------------------------
+// Two-Object Route & Distance Tool (A <-> B)
+// ---------------------------------------------------------------------------
+
+function decodePolyline(encoded) {
+  if (!encoded) return [];
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return points;
+}
+
+function getFeatureCentroid(feature, fallbackLatLng) {
+  const bounds = new google.maps.LatLngBounds();
+  const geom = feature.getGeometry();
+  if (geom) {
+    geom.forEachLatLng((latLng) => bounds.extend(latLng));
+  }
+  if (!bounds.isEmpty()) {
+    const center = bounds.getCenter();
+    return { lat: center.lat(), lng: center.lng() };
+  }
+  if (fallbackLatLng) {
+    return { lat: fallbackLatLng.lat(), lng: fallbackLatLng.lng() };
+  }
+  return null;
+}
+
+function clearRouteOverlays() {
+  if (routeMarkerA) {
+    routeMarkerA.setMap(null);
+    routeMarkerA = null;
+  }
+  if (routeMarkerB) {
+    routeMarkerB.setMap(null);
+    routeMarkerB = null;
+  }
+  if (routeRoadPolyline) {
+    routeRoadPolyline.setMap(null);
+    routeRoadPolyline = null;
+  }
+  if (routeStraightPolyline) {
+    routeStraightPolyline.setMap(null);
+    routeStraightPolyline = null;
+  }
+}
+
+function updateRoutePanelUi() {
+  if (el.routeModeBtn) {
+    el.routeModeBtn.classList.toggle('active', state.routeMode);
+    el.routeModeBtn.textContent = state.routeMode ? 'Route Mode: ON' : 'Pick A & B';
+  }
+  if (el.routePointALabel) {
+    el.routePointALabel.textContent = state.routePointA ? state.routePointA.label : 'Click 1st object on map…';
+  }
+  if (el.routePointBLabel) {
+    el.routePointBLabel.textContent = state.routePointB ? state.routePointB.label : 'Click 2nd object on map…';
+  }
+  if (el.routeSwapBtn) {
+    el.routeSwapBtn.disabled = !(state.routePointA && state.routePointB);
+  }
+  if (el.routeClearBtn) {
+    el.routeClearBtn.disabled = !(state.routePointA || state.routePointB || state.routeResult);
+  }
+}
+
+function clearRouteSelection() {
+  state.routePointA = null;
+  state.routePointB = null;
+  state.routeResult = null;
+  clearRouteOverlays();
+  if (el.routeResultBox) {
+    el.routeResultBox.classList.add('hidden');
+    el.routeResultBox.innerHTML = '';
+  }
+  updateRoutePanelUi();
+}
+
+function renderRouteMarkers() {
+  if (!state.mapReady) return;
+  clearRouteOverlays();
+
+  if (state.routePointA) {
+    routeMarkerA = new google.maps.Marker({
+      position: { lat: state.routePointA.lat, lng: state.routePointA.lng },
+      map: gmap,
+      label: { text: 'A', color: '#ffffff', fontWeight: '700', fontSize: '12px' },
+      title: `Origin A: ${state.routePointA.label}`,
+      zIndex: 45,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 11,
+        fillColor: '#059669',
+        fillOpacity: 1,
+        strokeColor: '#ffffff',
+        strokeWeight: 2,
+      },
+    });
+  }
+
+  if (state.routePointB) {
+    routeMarkerB = new google.maps.Marker({
+      position: { lat: state.routePointB.lat, lng: state.routePointB.lng },
+      map: gmap,
+      label: { text: 'B', color: '#ffffff', fontWeight: '700', fontSize: '12px' },
+      title: `Destination B: ${state.routePointB.label}`,
+      zIndex: 45,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 11,
+        fillColor: '#dc2626',
+        fillOpacity: 1,
+        strokeColor: '#ffffff',
+        strokeWeight: 2,
+      },
+    });
+  }
+}
+
+function renderRouteResult(data) {
+  if (!el.routeResultBox) return;
+  const severityLabels = {
+    CRITICAL_ISOLATION: 'Critical Isolation',
+    MODERATE_TERRAIN_DELAY: 'Moderate Terrain Delay',
+    MANAGEABLE_TRANSIT: 'Manageable Transit',
+  };
+  const sevLabel = severityLabels[data.transitSeverity] || data.transitSeverity;
+  const sourceNote = data.isStub
+    ? 'Modeled rural detour estimate (no Routes API key)'
+    : `Live Google Maps Routes API (${escapeHtml(data.routeDescription || 'DRIVE')})`;
+
+  el.routeResultBox.innerHTML = `
+    <span class="route-severity-pill route-severity-${escapeHtml(data.transitSeverity)}">${escapeHtml(sevLabel)}</span>
+    <div class="route-metrics-grid">
+      <div class="route-metric-cell">
+        <span class="route-metric-k">Drive Time</span>
+        <span class="route-metric-v">${Number(data.driveTimeMinutes).toFixed(1)} min</span>
+      </div>
+      <div class="route-metric-cell">
+        <span class="route-metric-k">Road Distance</span>
+        <span class="route-metric-v">${Number(data.roadDistanceKm).toFixed(1)} km</span>
+      </div>
+      <div class="route-metric-cell">
+        <span class="route-metric-k">Straight-Line</span>
+        <span class="route-metric-v">${Number(data.straightLineKm).toFixed(1)} km</span>
+      </div>
+      <div class="route-metric-cell">
+        <span class="route-metric-k">Detour Ratio</span>
+        <span class="route-metric-v">${Number(data.detourRatio).toFixed(2)}×</span>
+      </div>
+    </div>
+    <div><strong>Support:</strong> ${escapeHtml(data.recommendedSupport)}</div>
+    <p class="route-support-note">${sourceNote}</p>
+  `;
+  el.routeResultBox.classList.remove('hidden');
+}
+
+async function calculateAndRenderRoute() {
+  if (!state.routePointA || !state.routePointB) return;
+  renderRouteMarkers();
+
+  if (el.routeResultBox) {
+    el.routeResultBox.innerHTML = '<div class="route-support-note">Calculating road route…</div>';
+    el.routeResultBox.classList.remove('hidden');
+  }
+
+  try {
+    const noVehicleShare = Math.max(
+      Number(state.routePointA.noVehicleShare) || 0,
+      Number(state.routePointB.noVehicleShare) || 0
+    );
+    const res = await fetch('/api/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        origin: state.routePointA,
+        destination: state.routePointB,
+        noVehicleShare,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+    state.routeResult = data;
+    renderRouteResult(data);
+
+    if (state.mapReady) {
+      const straightPath = [
+        { lat: state.routePointA.lat, lng: state.routePointA.lng },
+        { lat: state.routePointB.lat, lng: state.routePointB.lng },
+      ];
+      routeStraightPolyline = new google.maps.Polyline({
+        path: straightPath,
+        map: gmap,
+        geodesic: true,
+        strokeColor: '#64748b',
+        strokeOpacity: 0,
+        strokeWeight: 2,
+        icons: [
+          {
+            icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.85, scale: 3 },
+            offset: '0',
+            repeat: '12px',
+          },
+        ],
+        zIndex: 35,
+      });
+
+      const roadPath = decodePolyline(data.encodedPolyline);
+      const bounds = new google.maps.LatLngBounds();
+      for (const pt of straightPath) bounds.extend(pt);
+
+      if (roadPath.length > 1) {
+        routeRoadPolyline = new google.maps.Polyline({
+          path: roadPath,
+          map: gmap,
+          strokeColor: '#2563eb',
+          strokeOpacity: 0.92,
+          strokeWeight: 4.5,
+          zIndex: 40,
+        });
+        for (const pt of roadPath) bounds.extend(pt);
+      }
+
+      gmap.fitBounds(bounds, 60);
+    }
+  } catch (err) {
+    if (el.routeResultBox) {
+      el.routeResultBox.innerHTML = `<div class="route-support-note" style="color:#b91c1c;">Route error: ${escapeHtml(err.message)}</div>`;
+      el.routeResultBox.classList.remove('hidden');
+    }
+  }
+}
+
+function pickRouteObject(obj) {
+  if (!state.routePointA || (state.routePointA && state.routePointB)) {
+    state.routePointA = obj;
+    state.routePointB = null;
+    state.routeResult = null;
+    if (el.routeResultBox) el.routeResultBox.classList.add('hidden');
+    renderRouteMarkers();
+    updateRoutePanelUi();
+    return;
+  }
+
+  state.routePointB = obj;
+  updateRoutePanelUi();
+  calculateAndRenderRoute();
+}
+
+el.routeModeBtn?.addEventListener('click', () => {
+  state.routeMode = !state.routeMode;
+  if (state.routeMode && infoWindow) infoWindow.close();
+  updateRoutePanelUi();
+});
+
+el.routeSwapBtn?.addEventListener('click', () => {
+  if (!state.routePointA || !state.routePointB) return;
+  const prevA = state.routePointA;
+  state.routePointA = state.routePointB;
+  state.routePointB = prevA;
+  updateRoutePanelUi();
+  calculateAndRenderRoute();
+});
+
+el.routeClearBtn?.addEventListener('click', () => {
+  clearRouteSelection();
 });
 
 el.toggleSafetyNet.addEventListener('change', (e) => {

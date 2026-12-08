@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAppServer } from '../src/server.mjs';
 import { computeBudgetAllocation, TIER_CATALOG } from '../src/allocation.mjs';
+import { computeRouteMetrics } from '../src/routes.mjs';
 
 const SAMPLE_STATE_DATA = {
   meta: {
@@ -246,5 +247,63 @@ describe('Mobile-ready Cloud Run API', () => {
     const tractJson = await tractRes.json();
     assert.match(tractJson.response, /Tract Audit: 28083950100/);
     assert.match(tractJson.response, /ML\.EXPLAIN_PREDICT/);
+  });
+
+  it('computes two-object routes via POST /api/v1/route and handles live/stub Routes API responses', async () => {
+    const explorerRes = await fetch(`${baseUrl}/`);
+    const explorerHtml = await explorerRes.text();
+    assert.match(explorerHtml, /id="route-mode-btn"/);
+
+    // Stub fallback route via HTTP endpoint
+    const stubRes = await fetch(`${baseUrl}/api/v1/route`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        origin: { kind: 'tract', id: '28083950100', label: 'Tract 28083950100', lat: 33.565, lng: -90.551 },
+        destination: { kind: 'facility', id: '1234567890', label: 'Delta FQHC', lat: 33.743, lng: -90.724 },
+        noVehicleShare: 0.18,
+        forceStub: true,
+      }),
+    });
+    assert.equal(stubRes.status, 200);
+    const stubJson = await stubRes.json();
+    assert.equal(stubJson.isStub, true);
+    assert.ok(stubJson.straightLineKm > 0);
+    assert.ok(stubJson.roadDistanceKm > stubJson.straightLineKm);
+    assert.equal(stubJson.transitSeverity, 'CRITICAL_ISOLATION');
+
+    // Invalid coordinates return 400
+    const badRes = await fetch(`${baseUrl}/api/v1/route`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ origin: { lat: 'bad', lng: -90 }, destination: { lat: 33.7, lng: -90.7 } }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Mocked live Google Maps Routes API response with encodedPolyline
+    const liveJson = await computeRouteMetrics({
+      origin: { lat: 33.565, lng: -90.551, label: 'Tract A' },
+      destination: { lat: 33.743, lng: -90.724, label: 'Clinic B' },
+      noVehicleShare: 0.05,
+      apiKey: 'test-key',
+      fetchFn: async () => ({
+        ok: true,
+        json: async () => ({
+          routes: [
+            {
+              distanceMeters: 42000,
+              duration: '2400s',
+              description: 'US-82 W',
+              polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
+            },
+          ],
+        }),
+      }),
+    });
+    assert.equal(liveJson.isStub, false);
+    assert.equal(liveJson.roadDistanceKm, 42);
+    assert.equal(liveJson.driveTimeMinutes, 40);
+    assert.equal(liveJson.encodedPolyline, '_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    assert.equal(liveJson.isTerrainBottleneck, true);
   });
 });

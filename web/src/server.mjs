@@ -15,6 +15,7 @@ import { listDatasets } from './bigquery.mjs';
 import { fetchStateOverview } from './queries.mjs';
 import { generateAssistantResponse } from './assistant.mjs';
 import { TIER_CATALOG, FEATURE_LABELS, computeBudgetAllocation } from './allocation.mjs';
+import { computeRouteMetrics } from './routes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -179,6 +180,7 @@ async function serveStatic(req, res, pathname) {
 export function createAppServer({
   listDatasetsFn = listDatasets,
   fetchStateOverviewFn = fetchStateOverview,
+  computeRouteFn = computeRouteMetrics,
 } = {}) {
   const stateDataCache = new Map();
   let discoveredStatesCache = { expiresAt: 0, states: null };
@@ -441,6 +443,18 @@ export function createAppServer({
           grounded: Boolean(stateData),
           ok: true,
         });
+      }
+
+      // Two-object route calculation via Google Maps Routes API v2 (with rural detour fallback)
+      if (pathname === '/api/route' && req.method === 'POST') {
+        const payload = await readJsonBody(req);
+        const routeResult = await computeRouteFn({
+          origin: payload.origin,
+          destination: payload.destination,
+          noVehicleShare: payload.noVehicleShare ?? 0,
+          forceStub: Boolean(payload.forceStub),
+        });
+        return sendJson(req, res, 200, routeResult);
       }
 
       if (pathname.startsWith('/api/')) {
