@@ -1,0 +1,105 @@
+/**
+ * Application and multi-state dataset registry configuration.
+ *
+ * Defaults to a single primary state (MS) while supporting seamless expansion
+ * to any state loaded into BigQuery under `<DATASET_PREFIX>_<state_code>`
+ * (e.g., `a4i_telehealth_al`, `a4i_telehealth_ny`, etc.).
+ */
+
+export const CONFIG = {
+  port: Number.parseInt(process.env.PORT || '8080', 10),
+  host: process.env.HOST || '0.0.0.0',
+  projectId: process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026',
+  bqLocation: process.env.A4I_LOCATION || 'US',
+  datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
+  defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
+  // Optional comma-separated allowlist (e.g. "MS" to lock to one state, or "MS,NY,CA").
+  // When empty, all discovered `a4i_telehealth_<xx>` datasets in BigQuery are available.
+  enabledStates: (process.env.ENABLED_STATES || '')
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean),
+  cacheTtlMs: Number.parseInt(process.env.CACHE_TTL_MS || String(5 * 60 * 1000), 10),
+};
+
+/**
+ * Known metadata for the 6 A4I starter states.
+ * Any additional `a4i_telehealth_<xx>` dataset added to BigQuery is also
+ * auto-discovered dynamically even if not listed here.
+ */
+export const STATE_CATALOG = {
+  MS: {
+    code: 'MS',
+    name: 'Mississippi',
+    fips: '28',
+    dataset: 'a4i_telehealth_ms',
+    focusArea: 'Mississippi Delta (5 rural counties) + Hinds County urban comparator',
+    highlight: '18 documented 10-year facility closures — richest post-closure triage signal',
+    center: [-90.45, 33.4],
+    zoom: 7.2,
+  },
+  AL: {
+    code: 'AL',
+    name: 'Alabama',
+    fips: '01',
+    dataset: 'a4i_telehealth_al',
+    focusArea: 'Black Belt (Dallas, Wilcox, Perry, Lowndes, Sumter) + Jefferson County',
+    highlight: 'Leading-zero FIPS (01) with steep rural clinic travel distances',
+    center: [-87.3, 32.65],
+    zoom: 7.4,
+  },
+  GA: {
+    code: 'GA',
+    name: 'Georgia',
+    fips: '13',
+    dataset: 'a4i_telehealth_ga',
+    focusArea: 'South Georgia (Dougherty, Terrell, Crisp, Ware, Emanuel) + Fulton County',
+    highlight: 'High unserved broadband share (20.6%) across rural counties',
+    center: [-83.7, 32.3],
+    zoom: 6.9,
+  },
+  TX: {
+    code: 'TX',
+    name: 'Texas',
+    fips: '48',
+    dataset: 'a4i_telehealth_tx',
+    focusArea: 'Rio Grande Valley & East TX (Hidalgo, Starr, Zavala, Cherokee, Nacogdoches) + Dallas',
+    highlight: '72 tracts spanning high uninsurance and rural broadband gaps',
+    center: [-97.8, 29.5],
+    zoom: 5.8,
+  },
+  CA: {
+    code: 'CA',
+    name: 'California',
+    fips: '06',
+    dataset: 'a4i_telehealth_ca',
+    focusArea: 'Central Valley, Imperial & Shasta + Santa Clara urban comparator',
+    highlight: 'Largest pack (101 tracts) with 17.3 pt checkup-gap spread and leading-zero FIPS (06)',
+    center: [-119.5, 36.8],
+    zoom: 5.5,
+  },
+  NY: {
+    code: 'NY',
+    name: 'New York',
+    fips: '36',
+    dataset: 'a4i_telehealth_ny',
+    focusArea: 'North Country, Western & Catskills (Niagara, Chautauqua, St. Lawrence, Franklin, Delaware) + Bronx',
+    highlight: '90 tracts contrasting remote rural counties against Bronx urban comparator',
+    center: [-75.9, 42.9],
+    zoom: 6.3,
+  },
+};
+
+export function validateStateCode(rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) {
+    return null;
+  }
+  return code;
+}
+
+export function datasetNameForState(stateCode) {
+  const known = STATE_CATALOG[stateCode];
+  if (known?.dataset) return known.dataset;
+  return `${CONFIG.datasetPrefix}_${stateCode.toLowerCase()}`;
+}
