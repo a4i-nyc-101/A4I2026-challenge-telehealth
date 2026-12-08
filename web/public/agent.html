@@ -106,12 +106,17 @@
               <input type="checkbox" id="toggleFacilities" checked class="accent-emerald-500 rounded" />
               <span id="facilitiesToggleLabel">Active Clinics</span>
             </label>
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-700/60 px-2.5 py-1 rounded border border-slate-600">
+              <input type="checkbox" id="toggleClustering" checked class="accent-blue-500 rounded" />
+              <span>Clustering</span>
+            </label>
           </div>
         </div>
 
         <!-- The Map Container -->
         <div class="relative">
           <div id="map"></div>
+          <div id="mapLodBadge" class="hidden absolute top-2 right-2 z-[400] bg-slate-900/80 backdrop-blur-xs text-[11px] font-mono text-slate-300 border border-slate-700/80 px-2.5 py-1 rounded-full shadow pointer-events-none"></div>
           <div id="mapLoadingOverlay" class="hidden absolute inset-0 z-[400] bg-slate-900/75 backdrop-blur-xs rounded-xl flex items-center justify-center gap-2.5 text-xs font-medium text-slate-200">
             <span class="w-4 h-4 border-2 border-slate-500 border-t-blue-400 rounded-full animate-spin"></span>
             <span id="mapLoadingText">Querying BigQuery ML…</span>
@@ -413,6 +418,7 @@
 
   </main>
 
+  <script src="/vendor/markerclusterer.min.js"></script>
   <script type="module" src="/agent.js"></script>
 </body>
 </html>

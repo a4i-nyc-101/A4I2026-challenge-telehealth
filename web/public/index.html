@@ -143,6 +143,11 @@
             <span class="swatch-ring"></span>
             <span>25 km Closure Driving Buffer</span>
           </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-clustering" checked />
+            <span class="swatch-cluster"></span>
+            <span>Cluster Dense Providers</span>
+          </label>
         </div>
 
         <div class="panel-section">
@@ -205,6 +210,7 @@
       <!-- Center Google Maps Viewport -->
       <section class="map-stage" id="map-stage">
         <div id="map" class="map-canvas"></div>
+        <div id="map-lod-badge" class="map-lod-badge">Zoom: State View · Clustered</div>
         <div id="tract-hover-card" class="tract-hover-card hidden"></div>
         <div id="map-loading" class="map-loading hidden">
           <div class="spinner"></div>
@@ -369,6 +375,7 @@
     </section>
   </div>
 
-  <script type="module" src="/app.js?v=2"></script>
+  <script src="/vendor/markerclusterer.min.js"></script>
+  <script type="module" src="/app.js?v=3"></script>
 </body>
 </html>

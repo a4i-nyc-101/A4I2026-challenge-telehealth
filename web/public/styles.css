@@ -378,6 +378,16 @@ html, body {
   flex-shrink: 0;
 }
 
+.swatch-cluster {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 1.5px solid #93c5fd;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.4);
+  flex-shrink: 0;
+}
+
 /* Legend */
 .legend-box {
   background: var(--surface-subtle);
@@ -542,6 +552,34 @@ html, body {
   box-shadow: var(--shadow-sm);
   pointer-events: none;
   z-index: 5;
+}
+
+.map-lod-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: rgba(15, 23, 42, 0.90);
+  border: 1px solid #334155;
+  backdrop-filter: blur(4px);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #38bdf8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-lod-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 6px #38bdf8;
 }
 
 .popup-title {

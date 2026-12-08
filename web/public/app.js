@@ -158,6 +158,8 @@ const state = {
   budgetRuralOnly: false,
   scatterX: 'unserved_bsl_share',
   mapReady: false,
+  clusteringEnabled: true,
+  currentZoom: 7,
   lastProposalMarkdown: '',
   routeMode: false,
   routePointA: null,
@@ -167,6 +169,7 @@ const state = {
 
 let gmap = null;
 let infoWindow = null;
+let facilityClusterer = null;
 let safetyNetMarkers = [];
 let otherFacMarkers = [];
 let closureMarkers = [];
@@ -176,6 +179,35 @@ let routeMarkerB = null;
 let routeRoadPolyline = null;
 let routeStraightPolyline = null;
 const tractPropsByGeoid = new Map();
+
+const customClusterRenderer = {
+  render({ count, position }) {
+    let bg = '#2563eb';
+    let border = '#93c5fd';
+    let size = 36;
+    if (count >= 100) {
+      bg = '#7c3aed';
+      border = '#c084fc';
+      size = 46;
+    } else if (count >= 30) {
+      bg = '#0284c7';
+      border = '#38bdf8';
+      size = 40;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size/2}" cy="${size/2}" r="${size/2 - 2}" fill="${bg}" fill-opacity="0.92" stroke="${border}" stroke-width="2.5" /><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="${size >= 44 ? 13 : 11}">${count}</text></svg>`;
+    const icon = {
+      url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+      scaledSize: new google.maps.Size(size, size),
+      anchor: new google.maps.Point(size / 2, size / 2),
+    };
+    return new google.maps.Marker({
+      position,
+      icon,
+      title: `Cluster of ${count} healthcare facilities (Click to zoom)`,
+      zIndex: Number(google.maps.Marker.MAX_ZINDEX) + count,
+    });
+  },
+};
 
 // DOM refs
 const el = {
@@ -205,6 +237,8 @@ const el = {
   toggleOtherFac: document.getElementById('toggle-other-fac'),
   toggleClosures: document.getElementById('toggle-closures'),
   toggleClosureRings: document.getElementById('toggle-closure-rings'),
+  toggleClustering: document.getElementById('toggle-clustering'),
+  mapLodBadge: document.getElementById('map-lod-badge'),
   toggleDesertsOnly: document.getElementById('toggle-deserts-only'),
   fitBoundsBtn: document.getElementById('fit-bounds-btn'),
   routeModeBtn: document.getElementById('route-mode-btn'),
@@ -464,10 +498,96 @@ function initGoogleMap() {
     selectTract(geoid, { fly: false });
   });
 
+  gmap.addListener('zoom_changed', () => handleZoomLod());
+  gmap.addListener('idle', () => handleZoomLod());
+
   state.mapReady = true;
 }
 
+function handleZoomLod() {
+  if (!gmap) return;
+  const zoom = Math.round(gmap.getZoom() || 7);
+  state.currentZoom = zoom;
+
+  if (el.mapLodBadge) {
+    let lodText = '';
+    if (zoom < 8) {
+      lodText = `State View (z${zoom}) · ${state.clusteringEnabled ? 'Clustered' : 'Safety-Net Focus'}`;
+    } else if (zoom < 12) {
+      lodText = `County View (z${zoom}) · ${state.clusteringEnabled ? 'Clustered' : 'Regional Markers'}`;
+    } else {
+      lodText = `Local View (z${zoom}) · Individual Providers`;
+    }
+    el.mapLodBadge.textContent = lodText;
+  }
+
+  // At macro zoom (< 7.5), hide buffer circles to avoid cluttering the state
+  const showRings = el.toggleClosureRings?.checked ?? true;
+  const ringsVisible = showRings && zoom >= 7.5;
+  for (const c of closureCircles) {
+    c.setVisible(ringsVisible);
+  }
+
+  // If clustering is disabled, enforce zoom threshold on general facilities to preserve performance
+  if (!state.clusteringEnabled && el.toggleOtherFac?.checked) {
+    const showOtherByZoom = zoom >= 9;
+    for (const mk of otherFacMarkers) {
+      mk.setVisible(showOtherByZoom);
+    }
+  }
+}
+
+function getActiveFacilityMarkers() {
+  const showSafety = el.toggleSafetyNet ? el.toggleSafetyNet.checked : true;
+  const showOther = el.toggleOtherFac ? el.toggleOtherFac.checked : false;
+  const list = [];
+  if (showSafety) list.push(...safetyNetMarkers);
+  if (showOther) list.push(...otherFacMarkers);
+  return list;
+}
+
+function updateFacilityOverlays() {
+  const activeMarkers = getActiveFacilityMarkers();
+
+  if (state.clusteringEnabled && window.markerClusterer?.MarkerClusterer) {
+    // Hide individual markers from direct map rendering while clusterer is active
+    for (const m of safetyNetMarkers) m.setMap(null);
+    for (const m of otherFacMarkers) m.setMap(null);
+
+    if (!facilityClusterer) {
+      facilityClusterer = new window.markerClusterer.MarkerClusterer({
+        map: gmap,
+        markers: activeMarkers,
+        renderer: customClusterRenderer,
+      });
+    } else {
+      facilityClusterer.clearMarkers();
+      facilityClusterer.addMarkers(activeMarkers);
+      facilityClusterer.render();
+    }
+  } else {
+    if (facilityClusterer) {
+      facilityClusterer.clearMarkers();
+    }
+    const showSafety = el.toggleSafetyNet ? el.toggleSafetyNet.checked : true;
+    const showOther = el.toggleOtherFac ? el.toggleOtherFac.checked : false;
+    const zoom = gmap ? (gmap.getZoom() || 7) : 7;
+    for (const m of safetyNetMarkers) {
+      m.setMap(showSafety ? gmap : null);
+      m.setVisible(true);
+    }
+    for (const m of otherFacMarkers) {
+      m.setMap(showOther ? gmap : null);
+      m.setVisible(zoom >= 9);
+    }
+  }
+  handleZoomLod();
+}
+
 function clearMapOverlays() {
+  if (facilityClusterer) {
+    facilityClusterer.clearMarkers();
+  }
   for (const m of safetyNetMarkers) m.setMap(null);
   for (const m of otherFacMarkers) m.setMap(null);
   for (const m of closureMarkers) m.setMap(null);
@@ -528,17 +648,17 @@ function updateMapSources({ fit = false } = {}) {
   // Rebuild facility & closure overlays
   clearMapOverlays();
 
-  const showSafety = el.toggleSafetyNet.checked;
-  const showOther = el.toggleOtherFac.checked;
+  const selectedCounty = state.countyFilter;
   const showClosures = el.toggleClosures.checked;
-  const showRings = el.toggleClosureRings.checked;
+  const showRings = el.toggleClosureRings.checked && (gmap?.getZoom() || 7) >= 7.5;
 
   for (const f of state.data.facilities) {
     if (f.latitude == null || f.longitude == null) continue;
+    if (selectedCounty !== 'ALL' && f.county_name !== selectedCounty) continue;
     const isSafety = Boolean(f.is_statutory_safety_net_clinic);
     const marker = new google.maps.Marker({
       position: { lat: f.latitude, lng: f.longitude },
-      map: (isSafety ? showSafety : showOther) ? gmap : null,
+      map: null,
       title: f.facility_name,
       zIndex: isSafety ? 22 : 16,
       icon: {
@@ -583,6 +703,7 @@ function updateMapSources({ fit = false } = {}) {
 
   for (const c of state.data.closures) {
     if (c.latitude == null || c.longitude == null) continue;
+    if (selectedCounty !== 'ALL' && c.county_name !== selectedCounty) continue;
     const pos = { lat: c.latitude, lng: c.longitude };
 
     const circle = new google.maps.Circle({
@@ -640,6 +761,8 @@ function updateMapSources({ fit = false } = {}) {
     });
     closureMarkers.push(marker);
   }
+
+  updateFacilityOverlays();
 
   const total = state.data.tractsGeoJson.features.length;
   el.mapFilterBadge.textContent =
@@ -1740,21 +1863,19 @@ el.routeClearBtn?.addEventListener('click', () => {
   clearRouteSelection();
 });
 
-el.toggleSafetyNet.addEventListener('change', (e) => {
-  const m = e.target.checked ? gmap : null;
-  for (const mk of safetyNetMarkers) mk.setMap(m);
+el.toggleSafetyNet?.addEventListener('change', () => updateFacilityOverlays());
+el.toggleOtherFac?.addEventListener('change', () => updateFacilityOverlays());
+el.toggleClustering?.addEventListener('change', (e) => {
+  state.clusteringEnabled = e.target.checked;
+  updateFacilityOverlays();
 });
-el.toggleOtherFac.addEventListener('change', (e) => {
-  const m = e.target.checked ? gmap : null;
-  for (const mk of otherFacMarkers) mk.setMap(m);
-});
-el.toggleClosures.addEventListener('change', (e) => {
+el.toggleClosures?.addEventListener('change', (e) => {
   const m = e.target.checked ? gmap : null;
   for (const mk of closureMarkers) mk.setMap(m);
 });
-el.toggleClosureRings.addEventListener('change', (e) => {
-  const m = e.target.checked ? gmap : null;
-  for (const c of closureCircles) c.setMap(m);
+el.toggleClosureRings?.addEventListener('change', (e) => {
+  const show = e.target.checked && (gmap?.getZoom() || 7) >= 7.5;
+  for (const c of closureCircles) c.setVisible(show);
 });
 
 document.querySelectorAll('#tracts-table th[data-sort]').forEach((th) => {
