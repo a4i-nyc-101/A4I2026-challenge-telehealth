@@ -71,12 +71,6 @@
         <span id="bqmlStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
         <span id="bqmlStatusText" class="text-slate-300">BigQuery ML Active</span>
       </div>
-
-      <!-- Agent Mode Pill -->
-      <div class="hidden xl:flex items-center space-x-2 bg-slate-700/50 px-3 py-1.5 rounded-lg border border-slate-600">
-        <span class="text-slate-400">Agent Mode:</span>
-        <span id="agentModeBadge" class="font-semibold text-amber-300">BigQuery Grounded (Swap-Ready)</span>
-      </div>
     </div>
   </header>
 
@@ -349,7 +343,7 @@
     <div class="lg:col-span-5 flex flex-col gap-5">
 
       <!-- Interactive Chat Card -->
-      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col h-[690px] shadow-sm">
+      <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 flex flex-col flex-1 min-h-[720px] shadow-sm">
 
         <!-- Chat Header -->
         <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-3">
@@ -408,41 +402,6 @@
             <i data-lucide="send" class="w-3.5 h-3.5"></i>
           </button>
         </form>
-
-      </div>
-
-      <!-- Live Agent Connection Settings Card -->
-      <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 text-xs">
-        <div class="flex items-center justify-between mb-2">
-          <span class="font-semibold text-slate-300 flex items-center gap-1.5">
-            <i data-lucide="plug" class="w-3.5 h-3.5 text-blue-400"></i>
-            Agent Lane Integration Endpoint
-          </span>
-          <span class="text-[10px] text-slate-400">Swap Grounded &harr; Live ADK/Gemini</span>
-        </div>
-        <div class="flex gap-2">
-          <input
-            type="text"
-            id="liveAgentUrl"
-            placeholder="http://localhost:8000/chat or Cloud Run Agent URL"
-            class="flex-1 bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
-          />
-          <button
-            id="connectAgentBtn"
-            type="button"
-            class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1 rounded text-[11px] font-medium border border-slate-600 transition">
-            Connect
-          </button>
-          <button
-            id="disconnectAgentBtn"
-            type="button"
-            class="hidden bg-rose-900/50 hover:bg-rose-900/80 text-rose-200 px-2.5 py-1 rounded text-[11px] font-medium border border-rose-700/60 transition">
-            Disconnect
-          </button>
-        </div>
-        <p id="agentEndpointHint" class="text-[10px] text-slate-400 mt-1.5">
-          Currently running on the built-in BigQuery ML grounded engine. Paste a deployed Cloud Run ADK / Gemini agent URL to route chat live.
-        </p>
       </div>
 
     </div>

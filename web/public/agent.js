@@ -1512,15 +1512,15 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-el.connectAgentBtn.addEventListener('click', () => {
-  const url = el.liveAgentUrl.value.trim();
+el.connectAgentBtn?.addEventListener('click', () => {
+  const url = el.liveAgentUrl?.value?.trim();
   if (url) {
     setLiveAgentMode(url, { persist: true });
   }
 });
 
-el.disconnectAgentBtn.addEventListener('click', () => {
-  el.liveAgentUrl.value = '';
+el.disconnectAgentBtn?.addEventListener('click', () => {
+  if (el.liveAgentUrl) el.liveAgentUrl.value = '';
   setLiveAgentMode('', { persist: true });
 });
 
