@@ -298,7 +298,7 @@ class BigQueryExplainPredictTool:
         self.project_id = (
             project_id
             or os.getenv("GOOGLE_CLOUD_PROJECT")
-            or os.getenv("A4I_PROJECT_ID", "qwiklabs-gcp-00-1dc41a6f5026")
+            or os.getenv("A4I_PROJECT_ID", "")
         )
         self.dataset = dataset or os.getenv("A4I_DATASET", "a4i_telehealth")
         self.model_name = model_name

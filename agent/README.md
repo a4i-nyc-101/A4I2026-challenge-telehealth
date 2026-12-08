@@ -50,7 +50,7 @@ cd web && npm run dev
 .venv/bin/python -m agent.mcp_server --transport streamable-http --port 8090
 
 # 3. Start ADK API/Web server (port 8000) discovering `agent`
-GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-00-1dc41a6f5026 GOOGLE_GENAI_USE_VERTEXAI=TRUE \
+GOOGLE_CLOUD_PROJECT=<your-gcp-project> GOOGLE_GENAI_USE_VERTEXAI=TRUE \
   .venv/bin/adk web --host 0.0.0.0 --port 8000 .
 
 # 4. Point Web + iOS + Android `/api/v1/chat` at the local ADK + MCP agent

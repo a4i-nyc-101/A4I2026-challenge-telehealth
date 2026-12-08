@@ -7,7 +7,7 @@
 #
 set -euo pipefail
 
-PROJECT_ID="${GCP_PROJECT:-qwiklabs-gcp-00-1dc41a6f5026}"
+PROJECT_ID="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || echo '')}"
 REGION="${CLOUD_RUN_REGION:-us-central1}"
 MCP_SERVICE="${MCP_SERVICE_NAME:-a4i-telehealth-mcp}"
 AGENT_SERVICE="${AGENT_SERVICE_NAME:-a4i-telehealth-agent}"

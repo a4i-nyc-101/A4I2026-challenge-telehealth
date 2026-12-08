@@ -6,7 +6,7 @@ An AI-powered rural health and broadband planning platform that predicts census-
 
 ---
 
-## Live Cloud Run Deployment (`qwiklabs-gcp-00-1dc41a6f5026`, `us-central1`)
+## Live Cloud Run Deployment (`us-central1`)
 
 | Service | Live URL | Role |
 |---|---|---|

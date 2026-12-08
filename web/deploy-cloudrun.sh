@@ -8,7 +8,7 @@
 #
 set -euo pipefail
 
-PROJECT_ID="${GCP_PROJECT:-qwiklabs-gcp-00-1dc41a6f5026}"
+PROJECT_ID="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || echo '')}"
 REGION="${CLOUD_RUN_REGION:-us-central1}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-a4i-telehealth-viz}"
 DEFAULT_STATE="${DEFAULT_STATE:-MS}"
@@ -27,7 +27,7 @@ echo
 GCLOUD_BIN="${GCLOUD_BIN:-gcloud}"
 
 # Auto-discover the restricted Maps JS API key in the GCP project if GOOGLE_MAPS_API_KEY is unset
-if [[ -z "${GOOGLE_MAPS_API_KEY:-}" ]]; then
+if [[ -z "${GOOGLE_MAPS_API_KEY:-}" && -n "${PROJECT_ID}" ]]; then
   KEY_NAME="$("${GCLOUD_BIN}" services api-keys list \
     --project="${PROJECT_ID}" \
     --filter="displayName=a4i-telehealth-viz-maps-js" \
@@ -39,8 +39,8 @@ if [[ -z "${GOOGLE_MAPS_API_KEY:-}" ]]; then
   fi
 fi
 
-MAP_JS_SECRET="${MAP_JS_API_KEY_SECRET:-projects/454428528115/secrets/MAP_JS_API_KEY:latest}"
-ROUTES_SECRET="${GOOGLE_MAPS_API_KEY_SECRET:-projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest}"
+MAP_JS_SECRET="${MAP_JS_API_KEY_SECRET:-projects/${PROJECT_ID}/secrets/MAP_JS_API_KEY:latest}"
+ROUTES_SECRET="${GOOGLE_MAPS_API_KEY_SECRET:-projects/${PROJECT_ID}/secrets/GOOGLE_MAPS_API_KEY:latest}"
 
 ENV_VARS="GCP_PROJECT=${PROJECT_ID},DEFAULT_STATE=${DEFAULT_STATE},A4I_DATASET_PREFIX=${DATASET_PREFIX},A4I_LOCATION=US"
 if [[ -n "${ENABLED_STATES}" ]]; then

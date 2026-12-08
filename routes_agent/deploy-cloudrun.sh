@@ -5,18 +5,18 @@
 #   bash routes_agent/deploy-cloudrun.sh
 #
 # Binds GOOGLE_MAPS_API_KEY from Google Cloud Secret Manager:
-#   projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest
+#   projects/<PROJECT_ID>/secrets/GOOGLE_MAPS_API_KEY:latest
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-PROJECT_ID="${GCP_PROJECT:-qwiklabs-gcp-00-1dc41a6f5026}"
+PROJECT_ID="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || echo '')}"
 REGION="${CLOUD_RUN_REGION:-us-central1}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-a4i-routes-test-agent}"
 ADK_MODEL="${ADK_MODEL:-gemini-2.5-flash}"
-MAPS_SECRET="${GOOGLE_MAPS_API_KEY_SECRET:-projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest}"
+MAPS_SECRET="${GOOGLE_MAPS_API_KEY_SECRET:-projects/${PROJECT_ID}/secrets/GOOGLE_MAPS_API_KEY:latest}"
 
 # Sync the latest routes_tool.py into the deployable agent package
 cp "${REPO_ROOT}/agent/routes_tool.py" "${SCRIPT_DIR}/agents/routes_test_agent/routes_tool.py"

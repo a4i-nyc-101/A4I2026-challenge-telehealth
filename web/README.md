@@ -40,8 +40,8 @@ The application uses two distinct API keys to enforce least-privilege security r
 
 | Key / Purpose | Secret Manager Resource | Usage |
 | :--- | :--- | :--- |
-| **`MAP_JS_API_KEY`** | `projects/454428528115/secrets/MAP_JS_API_KEY` | Client-side Maps JavaScript API key loaded in the browser (`app.js` via `/api/v1/meta`) for interactive map tiles and markers. Restricted by HTTP referrers. |
-| **`GOOGLE_MAPS_API_KEY`** | `projects/454428528115/secrets/GOOGLE_MAPS_API_KEY` | Server-side Routes API v2 key used by `routes.mjs` for road distance, driving duration, detour ratio, and encoded road polylines, as well as the Python `routes_agent`. |
+| **`MAP_JS_API_KEY`** | `projects/<PROJECT_ID_OR_NUMBER>/secrets/MAP_JS_API_KEY` | Client-side Maps JavaScript API key loaded in the browser (`app.js` via `/api/v1/meta`) for interactive map tiles and markers. Restricted by HTTP referrers. |
+| **`GOOGLE_MAPS_API_KEY`** | `projects/<PROJECT_ID_OR_NUMBER>/secrets/GOOGLE_MAPS_API_KEY` | Server-side Routes API v2 key used by `routes.mjs` for road distance, driving duration, detour ratio, and encoded road polylines, as well as the Python `routes_agent`. |
 
 #### How Key Resolution Works
 When the web server boots (`src/server.mjs`), `src/config.mjs` resolves each key automatically in this order:
@@ -62,8 +62,9 @@ npm start
 ##### Option B: Export via Environment Variables
 ```bash
 cd web
-export MAP_JS_API_KEY="$(gcloud secrets versions access latest --secret=MAP_JS_API_KEY --project=454428528115)"
-export GOOGLE_MAPS_API_KEY="$(gcloud secrets versions access latest --secret=GOOGLE_MAPS_API_KEY --project=454428528115)"
+export PROJECT_ID="$(gcloud config get-value project)"
+export MAP_JS_API_KEY="$(gcloud secrets versions access latest --secret=MAP_JS_API_KEY --project=${PROJECT_ID})"
+export GOOGLE_MAPS_API_KEY="$(gcloud secrets versions access latest --secret=GOOGLE_MAPS_API_KEY --project=${PROJECT_ID})"
 npm start
 ```
 
@@ -96,23 +97,22 @@ Live deployment: https://a4i-telehealth-viz-vxllwpvksq-uc.a.run.app (Deep Dive D
 Before deploying for the first time, grant your Cloud Run compute service account permission to read both secrets:
 
 ```bash
-PROJECT_NUM="$(gcloud projects describe $(gcloud config get-value project) --format='value(projectNumber)')"
+PROJECT_ID="$(gcloud config get-value project)"
+PROJECT_NUM="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
 SA="${PROJECT_NUM}-compute@developer.gserviceaccount.com"
 
 # Grant access to MAP_JS_API_KEY
 gcloud secrets add-iam-policy-binding MAP_JS_API_KEY \
-  --project=454428528115 \
+  --project="${PROJECT_ID}" \
   --member="serviceAccount:${SA}" \
   --role="roles/secretmanager.secretAccessor"
 
 # Grant access to GOOGLE_MAPS_API_KEY
 gcloud secrets add-iam-policy-binding GOOGLE_MAPS_API_KEY \
-  --project=454428528115 \
+  --project="${PROJECT_ID}" \
   --member="serviceAccount:${SA}" \
   --role="roles/secretmanager.secretAccessor"
 ```
-
-*(Note: If your Cloud Run project is `454428528115`, you can use `454428528115-compute@developer.gserviceaccount.com` directly).*
 
 ### 2. Deploy
 
@@ -126,9 +126,9 @@ GCP_PROJECT=<your-gcp-project> \
   bash deploy-cloudrun.sh
 ```
 
-`deploy-cloudrun.sh` automatically mounts both secrets into Cloud Run:
+`deploy-cloudrun.sh` automatically mounts both secrets into Cloud Run using your active project:
 ```bash
---set-secrets="MAP_JS_API_KEY=projects/454428528115/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest"
+--set-secrets="MAP_JS_API_KEY=projects/${PROJECT_ID}/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/${PROJECT_ID}/secrets/GOOGLE_MAPS_API_KEY:latest"
 ```
 
 Or deploy directly via `gcloud`:
@@ -137,5 +137,5 @@ gcloud run deploy a4i-telehealth-viz \
   --source=./web \
   --region=us-central1 \
   --allow-unauthenticated \
-  --set-secrets="MAP_JS_API_KEY=projects/454428528115/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/454428528115/secrets/GOOGLE_MAPS_API_KEY:latest"
+  --set-secrets="MAP_JS_API_KEY=projects/${PROJECT_ID}/secrets/MAP_JS_API_KEY:latest,GOOGLE_MAPS_API_KEY=projects/${PROJECT_ID}/secrets/GOOGLE_MAPS_API_KEY:latest"
 ```

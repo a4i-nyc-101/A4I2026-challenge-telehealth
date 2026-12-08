@@ -3,20 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-const SECRET_RESOURCE = 'projects/454428528115/secrets/GOOGLE_MAPS_API_KEY/versions/latest';
-
 /**
  * Fetch secret directly from Google Cloud Secret Manager via gcloud CLI.
  */
-function fetchSecretFromGcloud(secretName, projectId = '454428528115') {
+function fetchSecretFromGcloud(secretName, projectId = '') {
+  const proj = projectId || process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || '';
   const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
   for (const bin of candidates) {
     try {
-      const out = execFileSync(
-        bin,
-        ['secrets', 'versions', 'access', 'latest', `--secret=${secretName}`, `--project=${projectId}`, '--quiet'],
-        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
-      );
+      const args = ['secrets', 'versions', 'access', 'latest', `--secret=${secretName}`, '--quiet'];
+      if (proj) args.push(`--project=${proj}`);
+      const out = execFileSync(bin, args, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
       const key = out.trim();
       if (key) return key;
     } catch {
@@ -33,16 +30,20 @@ function fetchDedicatedMapsJsKeyFromGcloud() {
   const candidates = [process.env.GCLOUD_BIN, 'gcloud', '/usr/bin/gcloud', '/usr/local/bin/gcloud'].filter(Boolean);
   for (const bin of candidates) {
     try {
-      const proj = process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026';
+      const proj = process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || '';
+      const listArgs = ['services', 'api-keys', 'list', '--filter=displayName=a4i-telehealth-viz-maps-js', '--format=value(name)', '--quiet'];
+      if (proj) listArgs.push(`--project=${proj}`);
       const keyName = execFileSync(
         bin,
-        ['services', 'api-keys', 'list', `--project=${proj}`, '--filter=displayName=a4i-telehealth-viz-maps-js', '--format=value(name)', '--quiet'],
+        listArgs,
         { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
       ).trim().split('\n')[0];
       if (keyName) {
+        const getArgs = ['services', 'api-keys', 'get-key-string', keyName, '--format=value(keyString)', '--quiet'];
+        if (proj) getArgs.push(`--project=${proj}`);
         const keyString = execFileSync(
           bin,
-          ['services', 'api-keys', 'get-key-string', keyName, `--project=${proj}`, '--format=value(keyString)', '--quiet'],
+          getArgs,
           { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
         ).trim();
         if (keyString) return keyString;
@@ -96,7 +97,7 @@ loadDotEnvFallback();
 export const CONFIG = {
   port: Number.parseInt(process.env.PORT || '8080', 10),
   host: process.env.HOST || '0.0.0.0',
-  projectId: process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'qwiklabs-gcp-00-1dc41a6f5026',
+  projectId: process.env.GCP_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || '',
   bqLocation: process.env.A4I_LOCATION || 'US',
   datasetPrefix: process.env.A4I_DATASET_PREFIX || 'a4i_telehealth',
   defaultState: (process.env.DEFAULT_STATE || 'MS').trim().toUpperCase(),
