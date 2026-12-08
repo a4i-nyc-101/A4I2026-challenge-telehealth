@@ -180,11 +180,12 @@ describe('Mobile-ready Cloud Run API', () => {
     assert.match(text, /openapi: 3\.1\.0/);
   });
 
-  it('serves both UI entry points: / (Data Explorer) and /agent (Agent Assistant with Budget & Equity)', async () => {
+  it('serves both UI entry points: / (Data Explorer) and /agent (Budget & Equity with Google Maps)', async () => {
     const explorerRes = await fetch(`${baseUrl}/`);
     assert.equal(explorerRes.status, 200);
     const explorerHtml = await explorerRes.text();
     assert.match(explorerHtml, /href="\/agent"/);
+    assert.match(explorerHtml, /Budget &amp; Equity/);
     assert.doesNotMatch(explorerHtml, /href="\/console"/);
 
     const explorerAliasRes = await fetch(`${baseUrl}/explorer`);
@@ -201,6 +202,7 @@ describe('Mobile-ready Cloud Run API', () => {
     assert.match(agentHtml, /Post-Output Equity Audit/);
     assert.match(agentHtml, /id="budgetSlider"/);
     assert.match(agentHtml, /src="\/agent\.js"/);
+    assert.doesNotMatch(agentHtml, /leaflet/i);
     assert.doesNotMatch(agentHtml, /href="\/console"/);
     assert.match(agentHtml, /href="\/"/);
 

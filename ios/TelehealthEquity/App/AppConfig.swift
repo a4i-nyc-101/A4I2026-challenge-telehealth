@@ -19,5 +19,5 @@ enum AppConfig {
         return URL(string: defaultBaseURLString)!
     }
 
-    static let requestTimeoutSeconds: TimeInterval = 35
+    static let requestTimeoutSeconds: TimeInterval = 60
 }

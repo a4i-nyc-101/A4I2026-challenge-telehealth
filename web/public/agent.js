@@ -70,11 +70,28 @@ const appState = {
 };
 
 let map = null;
-let geoJsonLayer = null;
+let infoWindow = null;
+let mapReady = false;
 let tractMarkers = [];
 let facilityMarkers = [];
 let closureMarkers = [];
 const markerByGeoid = new Map();
+const tractByGeoid = new Map();
+
+const DARK_GMAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#1e293b' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f172a' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#334155' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1e293b' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#475569' }] },
+  { featureType: 'road.highway', elementType: 'labels.text.fill', stylers: [{ color: '#e2e8f0' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f172a' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#64748b' }] },
+];
 
 // DOM references
 const el = {
@@ -299,12 +316,120 @@ function renderMapLegend() {
     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Near Baseline</span>`;
 }
 
-function initMap() {
-  map = L.map('map', { zoomControl: true }).setView([33.4, -90.45], 7);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-    maxZoom: 18,
-  }).addTo(map);
+function loadGoogleMapsScript(apiKey) {
+  if (window.google?.maps) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Google Maps JavaScript API script'));
+    document.head.appendChild(script);
+  });
+}
+
+function initGoogleMap() {
+  if (!window.google?.maps) return;
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 33.4, lng: -90.45 },
+    zoom: 7,
+    styles: DARK_GMAP_STYLE,
+    mapTypeControl: true,
+    mapTypeControlOptions: {
+      position: google.maps.ControlPosition.TOP_RIGHT,
+      mapTypeIds: ['roadmap', 'terrain', 'hybrid', 'satellite'],
+    },
+    streetViewControl: false,
+    fullscreenControl: true,
+  });
+
+  infoWindow = new google.maps.InfoWindow();
+
+  map.data.setStyle((feature) => {
+    const geoid = feature.getProperty('census_tract_geoid');
+    const props = tractByGeoid.get(geoid) || {};
+    const layerType = el.layerSelect.value;
+    const color = getTractColor(props, layerType);
+    const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
+    const isFunded = appState.fundedGeoids.has(geoid);
+    const isSelected = geoid && geoid === appState.selectedGeoid;
+
+    if (highlightMode && !isFunded) {
+      return {
+        strokeColor: '#475569',
+        strokeWeight: 0.8,
+        strokeOpacity: 0.35,
+        fillColor: '#1e293b',
+        fillOpacity: 0.14,
+        zIndex: 1,
+      };
+    }
+
+    return {
+      strokeColor: isSelected ? '#ffffff' : highlightMode && isFunded ? '#34d399' : color,
+      strokeWeight: isSelected ? 2.8 : highlightMode && isFunded ? 2.2 : 1.2,
+      strokeOpacity: isSelected || (highlightMode && isFunded) ? 0.98 : 0.72,
+      fillColor: color,
+      fillOpacity: isSelected ? 0.45 : highlightMode && isFunded ? 0.38 : 0.26,
+      zIndex: isSelected ? 12 : highlightMode && isFunded ? 6 : 2,
+    };
+  });
+
+  map.data.addListener('click', (event) => {
+    const geoid = event.feature.getProperty('census_tract_geoid');
+    const t = tractByGeoid.get(geoid);
+    if (!t) return;
+    appState.selectedGeoid = t.census_tract_geoid;
+    map.data.setStyle(map.data.getStyle());
+    infoWindow.setContent(buildTractPopupHtml(t));
+    infoWindow.setPosition(event.latLng);
+    infoWindow.open({ map });
+  });
+
+  mapReady = true;
+}
+
+function focusTractOnMap(tract, { openInfo = true } = {}) {
+  if (!mapReady || !map || !tract || tract.latitude == null || tract.longitude == null) return;
+  const pos = { lat: Number(tract.latitude), lng: Number(tract.longitude) };
+  appState.selectedGeoid = tract.census_tract_geoid;
+  map.panTo(pos);
+  if ((map.getZoom() || 7) < 11) {
+    map.setZoom(11);
+  }
+  if (openInfo && infoWindow) {
+    const marker = markerByGeoid.get(tract.census_tract_geoid);
+    infoWindow.setContent(buildTractPopupHtml(tract));
+    if (marker) {
+      infoWindow.open({ anchor: marker, map });
+    } else {
+      infoWindow.setPosition(pos);
+      infoWindow.open({ map });
+    }
+  }
+}
+
+function extendBoundsFromGeometry(bounds, geometry) {
+  let count = 0;
+  if (!geometry) return 0;
+  if (geometry.type === 'GeometryCollection' && Array.isArray(geometry.geometries)) {
+    for (const g of geometry.geometries) {
+      count += extendBoundsFromGeometry(bounds, g);
+    }
+    return count;
+  }
+  const walk = (coords) => {
+    if (!Array.isArray(coords) || !coords.length) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      bounds.extend({ lat: coords[1], lng: coords[0] });
+      count += 1;
+    } else {
+      for (const c of coords) walk(c);
+    }
+  };
+  if (geometry.coordinates) walk(geometry.coordinates);
+  return count;
 }
 
 function buildTractPopupHtml(t) {
@@ -338,19 +463,21 @@ function buildTractPopupHtml(t) {
 }
 
 function renderMapLayers({ fit = false } = {}) {
-  if (!map || !appState.data) return;
+  if (!mapReady || !map || !appState.data) return;
 
-  if (geoJsonLayer) {
-    map.removeLayer(geoJsonLayer);
-    geoJsonLayer = null;
-  }
-  tractMarkers.forEach((m) => map.removeLayer(m));
-  facilityMarkers.forEach((m) => map.removeLayer(m));
-  closureMarkers.forEach((m) => map.removeLayer(m));
+  // Clear previous GeoJSON features and Google Maps markers
+  map.data.forEach((f) => map.data.remove(f));
+  tractMarkers.forEach((m) => m.setMap(null));
+  facilityMarkers.forEach((m) => m.setMap(null));
+  closureMarkers.forEach((m) => m.setMap(null));
   tractMarkers = [];
   facilityMarkers = [];
   closureMarkers = [];
   markerByGeoid.clear();
+  tractByGeoid.clear();
+  for (const t of appState.data.tracts || []) {
+    tractByGeoid.set(t.census_tract_geoid, t);
+  }
 
   const selectedCounty = el.countyFilter.value;
   const layerType = el.layerSelect.value;
@@ -362,99 +489,88 @@ function renderMapLayers({ fit = false } = {}) {
   );
   const filteredGeoids = new Set(filteredTracts.map((t) => t.census_tract_geoid));
 
-  // Optional GeoJSON tract boundary layer underneath centroid markers
+  const bounds = new google.maps.LatLngBounds();
+  let boundsCount = 0;
+
+  // GeoJSON tract polygons underneath centroid markers
   if (appState.data.tractsGeoJson?.features?.length) {
     const filteredFeatures = appState.data.tractsGeoJson.features.filter((f) =>
       filteredGeoids.has(f.properties?.census_tract_geoid || f.id)
     );
     if (filteredFeatures.length) {
-      geoJsonLayer = L.geoJSON(
-        { type: 'FeatureCollection', features: filteredFeatures },
-        {
-          style: (feature) => {
-            const props = feature.properties || {};
-            const color = getTractColor(props, layerType);
-            const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
-            const isFunded = appState.fundedGeoids.has(props.census_tract_geoid);
-            if (highlightMode && !isFunded) {
-              return {
-                color: '#475569',
-                weight: 0.8,
-                opacity: 0.3,
-                fillColor: '#1e293b',
-                fillOpacity: 0.12,
-              };
-            }
-            return {
-              color: highlightMode && isFunded ? '#34d399' : color,
-              weight: highlightMode && isFunded ? 2.2 : 1.2,
-              opacity: highlightMode && isFunded ? 0.95 : 0.65,
-              fillColor: color,
-              fillOpacity: highlightMode && isFunded ? 0.36 : 0.22,
-            };
-          },
-          onEachFeature: (feature, layer) => {
-            const t = feature.properties;
-            if (!t) return;
-            layer.bindPopup(buildTractPopupHtml(t));
-            layer.on('click', () => {
-              appState.selectedGeoid = t.census_tract_geoid;
-            });
-          },
-        }
-      ).addTo(map);
+      map.data.addGeoJson({ type: 'FeatureCollection', features: filteredFeatures });
+      for (const f of filteredFeatures) {
+        boundsCount += extendBoundsFromGeometry(bounds, f.geometry);
+      }
     }
   }
 
-  const bounds = [];
-
   filteredTracts.forEach((t) => {
     if (t.latitude == null || t.longitude == null) return;
-    const latLng = [Number(t.latitude), Number(t.longitude)];
-    bounds.push(latLng);
+    const pos = { lat: Number(t.latitude), lng: Number(t.longitude) };
+    if (boundsCount === 0) {
+      bounds.extend(pos);
+    }
 
     const color = getTractColor(t, layerType);
     const highlightMode = appState.budgetHighlightMap && appState.fundedGeoids.size > 0;
     const isFunded = appState.fundedGeoids.has(t.census_tract_geoid);
-    const circle = L.circleMarker(latLng, {
-      radius: highlightMode ? (isFunded ? 8.5 : 4.5) : t.is_double_jeopardy ? 8 : 6.5,
-      fillColor: highlightMode && !isFunded ? '#475569' : color,
-      color: highlightMode && isFunded ? '#34d399' : t.is_double_jeopardy ? '#fef08a' : '#ffffff',
-      weight: highlightMode && isFunded ? 2.4 : t.is_double_jeopardy ? 2 : 1.2,
-      opacity: highlightMode && !isFunded ? 0.35 : 0.95,
-      fillOpacity: highlightMode && !isFunded ? 0.25 : 0.85,
+
+    const marker = new google.maps.Marker({
+      position: pos,
+      map,
+      title: `Tract ${t.census_tract_geoid} (${fmtCounty(t.county_name)})`,
+      zIndex: highlightMode && isFunded ? 18 : t.is_double_jeopardy ? 15 : 10,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: highlightMode ? (isFunded ? 8.5 : 4.5) : t.is_double_jeopardy ? 8 : 6.5,
+        fillColor: highlightMode && !isFunded ? '#475569' : color,
+        fillOpacity: highlightMode && !isFunded ? 0.28 : 0.88,
+        strokeColor: highlightMode && isFunded ? '#34d399' : t.is_double_jeopardy ? '#fef08a' : '#ffffff',
+        strokeOpacity: highlightMode && !isFunded ? 0.4 : 0.95,
+        strokeWeight: highlightMode && isFunded ? 2.4 : t.is_double_jeopardy ? 2 : 1.2,
+      },
     });
 
-    circle.bindPopup(buildTractPopupHtml(t));
-    circle.on('click', () => {
+    marker.addListener('click', () => {
       appState.selectedGeoid = t.census_tract_geoid;
+      infoWindow.setContent(buildTractPopupHtml(t));
+      infoWindow.open({ anchor: marker, map });
     });
-    circle.addTo(map);
-    tractMarkers.push(circle);
-    markerByGeoid.set(t.census_tract_geoid, circle);
+
+    tractMarkers.push(marker);
+    markerByGeoid.set(t.census_tract_geoid, marker);
   });
 
   if (showClosures && Array.isArray(appState.data.closures)) {
     appState.data.closures.forEach((c) => {
       if (selectedCounty !== 'ALL' && c.county_name !== selectedCounty) return;
       if (c.latitude == null || c.longitude == null) return;
-      const marker = L.circleMarker([Number(c.latitude), Number(c.longitude)], {
-        radius: 7.5,
-        fillColor: '#a855f7',
-        color: '#ffffff',
-        weight: 2,
-        opacity: 1,
-        fillOpacity: 0.92,
+      const marker = new google.maps.Marker({
+        position: { lat: Number(c.latitude), lng: Number(c.longitude) },
+        map,
+        title: `Closed: ${c.facility_name}`,
+        zIndex: 25,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 7.5,
+          fillColor: '#a855f7',
+          fillOpacity: 0.94,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+        },
       });
-      marker.bindPopup(`
-        <div class="text-slate-900 text-xs font-sans">
-          <span class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">10-Yr Closure</span>
-          <div class="font-bold text-sm mt-1 text-slate-900">${escapeHtml(c.facility_name)}</div>
-          <div class="text-slate-600">${escapeHtml(fmtCounty(c.county_name))} • Closed ${escapeHtml(c.closure_year)}</div>
-          <div class="text-[11px] text-slate-500 mt-1">Prior: ${escapeHtml(c.prior_facility_type || 'Rural Hospital / Clinic')}</div>
-        </div>
-      `);
-      marker.addTo(map);
+      marker.addListener('click', () => {
+        infoWindow.setContent(`
+          <div class="text-slate-900 text-xs font-sans">
+            <span class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">10-Yr Closure</span>
+            <div class="font-bold text-sm mt-1 text-slate-900">${escapeHtml(c.facility_name)}</div>
+            <div class="text-slate-600">${escapeHtml(fmtCounty(c.county_name))} • Closed ${escapeHtml(c.closure_year)}</div>
+            <div class="text-[11px] text-slate-500 mt-1">Prior: ${escapeHtml(c.prior_facility_type || 'Rural Hospital / Clinic')}</div>
+          </div>
+        `);
+        infoWindow.open({ anchor: marker, map });
+      });
       closureMarkers.push(marker);
     });
   }
@@ -464,34 +580,41 @@ function renderMapLayers({ fit = false } = {}) {
       if (selectedCounty !== 'ALL' && f.county_name !== selectedCounty) return;
       if (f.latitude == null || f.longitude == null) return;
       const isSafetyNet = Boolean(f.is_statutory_safety_net_clinic);
-      const marker = L.circleMarker([Number(f.latitude), Number(f.longitude)], {
-        radius: isSafetyNet ? 5 : 3.5,
-        fillColor: isSafetyNet ? '#3b82f6' : '#64748b',
-        color: '#ffffff',
-        weight: 1,
-        opacity: 0.9,
-        fillOpacity: isSafetyNet ? 0.85 : 0.6,
+      const marker = new google.maps.Marker({
+        position: { lat: Number(f.latitude), lng: Number(f.longitude) },
+        map,
+        title: f.facility_name,
+        zIndex: isSafetyNet ? 22 : 16,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: isSafetyNet ? 5.2 : 3.6,
+          fillColor: isSafetyNet ? '#3b82f6' : '#64748b',
+          fillOpacity: isSafetyNet ? 0.9 : 0.65,
+          strokeColor: '#ffffff',
+          strokeWeight: 1.2,
+        },
       });
-      marker.bindPopup(`
-        <div class="text-slate-900 text-xs font-sans">
-          <span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] font-bold">${isSafetyNet ? 'Safety-Net Clinic' : 'Active Provider'}</span>
-          <div class="font-bold mt-1">${escapeHtml(f.facility_name)}</div>
-          <div class="text-slate-600">${escapeHtml(fmtCounty(f.county_name))}${f.city ? ` • ${escapeHtml(f.city)}` : ''}</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">Type: ${escapeHtml(f.facility_type || 'Clinic')}</div>
-          ${f.hpsa_primary_care_score != null ? `<div class="text-[11px] text-slate-500">HPSA Primary Care Score: ${escapeHtml(f.hpsa_primary_care_score)}</div>` : ''}
-        </div>
-      `);
-      marker.addTo(map);
+      marker.addListener('click', () => {
+        infoWindow.setContent(`
+          <div class="text-slate-900 text-xs font-sans">
+            <span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] font-bold">${isSafetyNet ? 'Safety-Net Clinic' : 'Active Provider'}</span>
+            <div class="font-bold mt-1">${escapeHtml(f.facility_name)}</div>
+            <div class="text-slate-600">${escapeHtml(fmtCounty(f.county_name))}${f.city ? ` • ${escapeHtml(f.city)}` : ''}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Type: ${escapeHtml(f.facility_type || 'Clinic')}</div>
+            ${f.hpsa_primary_care_score != null ? `<div class="text-[11px] text-slate-500">HPSA Primary Care Score: ${escapeHtml(f.hpsa_primary_care_score)}</div>` : ''}
+          </div>
+        `);
+        infoWindow.open({ anchor: marker, map });
+      });
       facilityMarkers.push(marker);
     });
   }
 
-  if (fit) {
-    if (geoJsonLayer && geoJsonLayer.getBounds().isValid()) {
-      map.fitBounds(geoJsonLayer.getBounds(), { padding: [24, 24], maxZoom: 11 });
-    } else if (bounds.length) {
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-    }
+  if (fit && !bounds.isEmpty()) {
+    map.fitBounds(bounds, 28);
+    google.maps.event.addListenerOnce(map, 'idle', () => {
+      if ((map.getZoom() || 0) > 11) map.setZoom(11);
+    });
   }
 }
 
@@ -598,12 +721,7 @@ function renderTable() {
         askAgentAboutTract(t);
         return;
       }
-      appState.selectedGeoid = t.census_tract_geoid;
-      if (t.latitude != null && t.longitude != null && map) {
-        map.flyTo([Number(t.latitude), Number(t.longitude)], 11, { duration: 0.65 });
-        const marker = markerByGeoid.get(t.census_tract_geoid);
-        if (marker) marker.openPopup();
-      }
+      focusTractOnMap(t, { openInfo: true });
     });
 
     el.tractTableBody.appendChild(tr);
@@ -769,11 +887,7 @@ function renderBudgetAllocation(plan) {
         if (fullTract) askAgentAboutTract(fullTract);
         return;
       }
-      if (fullTract && fullTract.latitude != null && fullTract.longitude != null && map) {
-        map.flyTo([Number(fullTract.latitude), Number(fullTract.longitude)], 11, { duration: 0.65 });
-        const marker = markerByGeoid.get(fullTract.census_tract_geoid);
-        if (marker) marker.openPopup();
-      }
+      focusTractOnMap(fullTract, { openInfo: true });
     });
     el.budgetFundedBody.appendChild(tr);
   });
@@ -1048,9 +1162,7 @@ async function generateGroundedResponse(prompt) {
   if (geoidMatches.length === 1) {
     const found = tracts.find((t) => t.census_tract_geoid === geoidMatches[0]);
     if (found) {
-      if (found.latitude != null && found.longitude != null && map) {
-        map.flyTo([Number(found.latitude), Number(found.longitude)], 11, { duration: 0.65 });
-      }
+      focusTractOnMap(found, { openInfo: false });
       return renderTractAuditCard(found);
     }
     return `<p>Tract <code>${escapeHtml(geoidMatches[0])}</code> was not found in <strong>${escapeHtml(data.meta?.name || appState.currentStateCode)}</strong>. Switch states in the top bar or click <strong>Audit</strong> on any row in the priority table.</p>`;
@@ -1328,9 +1440,7 @@ async function handleChatSubmit(userMessage) {
     const geoidMatch = userMessage.match(/\b\d{11}\b/);
     if (geoidMatch) {
       const target = appState.data?.tracts?.find((t) => t.census_tract_geoid === geoidMatch[0]);
-      if (target && target.latitude != null && target.longitude != null && map) {
-        map.flyTo([Number(target.latitude), Number(target.longitude)], 11, { duration: 0.65 });
-      }
+      if (target) focusTractOnMap(target, { openInfo: false });
     }
     removeTypingIndicator(typingId);
     const sourceBadge =
@@ -1420,7 +1530,6 @@ async function loadStateData(stateCode, { refresh = false } = {}) {
 }
 
 async function bootstrap() {
-  initMap();
   renderMapLegend();
   if (window.lucide) window.lucide.createIcons();
 
@@ -1428,6 +1537,15 @@ async function bootstrap() {
     const res = await fetch('/api/states');
     const cfg = await res.json();
     if (!res.ok) throw new Error(cfg.error || 'Failed to discover states');
+
+    if (cfg.googleMapsApiKey) {
+      await loadGoogleMapsScript(cfg.googleMapsApiKey);
+      initGoogleMap();
+    } else {
+      el.mapErrorBanner.textContent =
+        'Google Maps API key not configured (set GOOGLE_MAPS_API_KEY). Tables, Budget Allocator, Equity Audit, and Agent Chat remain fully active.';
+      el.mapErrorBanner.classList.remove('hidden');
+    }
 
     appState.availableStates = cfg.states || [];
     el.stateSelect.innerHTML = appState.availableStates
