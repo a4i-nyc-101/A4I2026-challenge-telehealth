@@ -261,14 +261,24 @@ data class GeoJsonTractFeature(
 @Serializable
 data class GeoJsonGeometry(
     val type: String,
-    val coordinates: JsonElement,
+    val coordinates: JsonElement? = null,
+    val geometries: List<GeoJsonGeometry>? = null,
 ) {
     /**
-     * Normalizes both GeoJSON `Polygon` and `MultiPolygon` into a list of outer rings,
+     * Normalizes GeoJSON `Polygon`, `MultiPolygon`, and `GeometryCollection` (produced by BigQuery
+     * `ST_ASGEOJSON` when tract boundaries contain sliver artifacts) into a list of outer rings,
      * where each point is (lon, lat).
      */
     fun extractOuterRings(): List<List<Pair<Double, Double>>> {
         val result = mutableListOf<List<Pair<Double, Double>>>()
+
+        if (type == "GeometryCollection") {
+            geometries.orEmpty().forEach { child ->
+                result.addAll(child.extractOuterRings())
+            }
+            return result
+        }
+
         val array = coordinates as? JsonArray ?: return result
 
         fun parseRing(ringElem: JsonElement): List<Pair<Double, Double>> {

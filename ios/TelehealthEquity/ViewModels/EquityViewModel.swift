@@ -19,7 +19,7 @@ final class EquityViewModel {
     var overview: StateOverviewResponse?
     var allocationPlan: AllocationPlanResponse?
 
-    var isLoadingStates = false
+    var isLoadingStates = true
     var isLoadingOverview = false
     var errorMessage: String?
 
@@ -60,7 +60,10 @@ final class EquityViewModel {
     }
 
     func bootstrap() async {
-        guard states.isEmpty else { return }
+        guard overview == nil else {
+            isLoadingStates = false
+            return
+        }
         isLoadingStates = true
         errorMessage = nil
         do {
@@ -68,10 +71,14 @@ final class EquityViewModel {
             self.states = config.states
             self.selectedStateCode = config.defaultState
             await loadState(code: config.defaultState)
+            isLoadingStates = false
+        } catch is CancellationError {
+            // Keep loading state true if SwiftUI cancels & immediately restarts `.task`
+            return
         } catch {
             self.errorMessage = error.localizedDescription
+            isLoadingStates = false
         }
-        isLoadingStates = false
     }
 
     func loadState(code: String) async {
@@ -83,10 +90,13 @@ final class EquityViewModel {
             let data = try await api.fetchStateOverview(stateCode: code, includeGeometry: true, simplifyGeometry: true)
             self.overview = data
             await recomputeBudget()
+            isLoadingOverview = false
+        } catch is CancellationError {
+            return
         } catch {
             self.errorMessage = error.localizedDescription
+            isLoadingOverview = false
         }
-        isLoadingOverview = false
     }
 
     func recomputeBudget() async {

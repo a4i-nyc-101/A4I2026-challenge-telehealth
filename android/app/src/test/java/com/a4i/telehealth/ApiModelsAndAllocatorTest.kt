@@ -62,8 +62,17 @@ class ApiModelsAndAllocatorTest {
                 "type": "Feature",
                 "id": "06085500100",
                 "geometry": {
-                  "type": "Polygon",
-                  "coordinates": [[[-121.9, 37.3], [-121.8, 37.3], [-121.8, 37.4], [-121.9, 37.3]]]
+                  "type": "GeometryCollection",
+                  "geometries": [
+                    {
+                      "type": "LineString",
+                      "coordinates": [[-121.9, 37.3], [-121.85, 37.35]]
+                    },
+                    {
+                      "type": "Polygon",
+                      "coordinates": [[[-121.9, 37.3], [-121.8, 37.3], [-121.8, 37.4], [-121.9, 37.3]]]
+                    }
+                  ]
                 },
                 "properties": {
                   "census_tract_geoid": "06085500100",
@@ -92,7 +101,8 @@ class ApiModelsAndAllocatorTest {
         val overview = json.decodeFromString<StateOverviewResponse>(sampleJson)
         assertEquals("06", overview.meta.fips)
         assertEquals("06039000102", overview.resolvedTracts.first().censusTractGeoid)
-        assertEquals(1, overview.tractsGeoJson!!.features.first().geometry.extractOuterRings().size)
+        assertEquals(1, overview.tractsGeoJson!!.features[0].geometry.extractOuterRings().size)
+        assertEquals(1, overview.tractsGeoJson!!.features[1].geometry.extractOuterRings().size)
 
         val plan = BudgetAllocator.allocate(overview, budgetUsd = 200_000.0, ruralOnly = false)
         assertEquals(1, plan.fundedTractCount)

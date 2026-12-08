@@ -121,7 +121,14 @@ struct TractChoroplethMapRepresentable: UIViewRepresentable {
 
             if stateChanged {
                 coordinator.renderedStateCode = overview.meta.code
-                if let center = overview.meta.center, center.count == 2 {
+                let unionRect = overlays.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
+                if !unionRect.isNull && !unionRect.isEmpty {
+                    mapView.setVisibleMapRect(
+                        unionRect,
+                        edgePadding: UIEdgeInsets(top: 40, left: 24, bottom: 140, right: 24),
+                        animated: true
+                    )
+                } else if let center = overview.meta.center, center.count == 2 {
                     let coord = CLLocationCoordinate2D(latitude: center[1], longitude: center[0])
                     let region = MKCoordinateRegion(
                         center: coord,

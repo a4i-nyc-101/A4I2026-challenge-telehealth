@@ -13,14 +13,14 @@ struct GeoJSONTractFeature: Codable, Identifiable, Sendable {
     let properties: TractRecord
 }
 
-/// Decodes both `Polygon` and `MultiPolygon` geometries returned by BigQuery `ST_ASGEOJSON`.
+/// Decodes `Polygon`, `MultiPolygon`, and `GeometryCollection` geometries returned by BigQuery `ST_ASGEOJSON`.
 struct GeoJSONGeometry: Codable, Sendable {
     let type: String
     /// Normalized list of polygons; each polygon is a list of rings; each ring is a list of [lon, lat].
     let polygons: [[[[Double]]]]
 
     private enum CodingKeys: String, CodingKey {
-        case type, coordinates
+        case type, coordinates, geometries
     }
 
     init(type: String, polygons: [[[[Double]]]]) {
@@ -38,6 +38,9 @@ struct GeoJSONGeometry: Codable, Sendable {
             self.polygons = [rings]
         } else if type == "MultiPolygon" {
             self.polygons = try container.decode([[[[Double]]]].self, forKey: .coordinates)
+        } else if type == "GeometryCollection" {
+            let children = try container.decodeIfPresent([GeoJSONGeometry].self, forKey: .geometries) ?? []
+            self.polygons = children.flatMap(\.polygons)
         } else {
             self.polygons = []
         }

@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,7 +40,7 @@ fun TelehealthApp(viewModel: TelehealthViewModel) {
     val tabs = listOf(
         "Overview" to Icons.Default.BarChart,
         "Map" to Icons.Default.Map,
-        "Tracts" to Icons.Default.List,
+        "Tracts" to Icons.AutoMirrored.Filled.List,
         "Budget" to Icons.Default.AttachMoney,
     )
 

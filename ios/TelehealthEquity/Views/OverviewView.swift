@@ -38,10 +38,19 @@ struct OverviewView: View {
                         Text(error)
                     } actions: {
                         Button("Retry") {
-                            Task { await viewModel.loadState(code: viewModel.selectedStateCode) }
+                            Task {
+                                if viewModel.states.isEmpty {
+                                    await viewModel.bootstrap()
+                                } else {
+                                    await viewModel.loadState(code: viewModel.selectedStateCode)
+                                }
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                     }
+                } else {
+                    ProgressView("Loading BigQuery ML analytics...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .navigationTitle("Telehealth Equity")
