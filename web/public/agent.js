@@ -497,15 +497,15 @@ function renderKpis() {
   el.headerSubtitle.textContent = meta.focusArea || 'Internal Decision Console • State Rural Health & Broadband Office';
   el.chatGroundingSub.textContent = `Grounded in ${meta.dataset} • BigQuery ML + NPPES + PLACES`;
 
-  el.statTracts.textContent = summary.totalTracts;
-  el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
+  if (el.statTracts) el.statTracts.textContent = summary.totalTracts;
+  if (el.statTractsSub) el.statTractsSub.textContent = `${summary.ruralTracts} Rural + ${summary.urbanTracts} Urban`;
 
-  el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
-  el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
+  if (el.statGap) el.statGap.textContent = fmtPts(summary.maxCheckupGapPts, 1);
+  if (el.statGapSub) el.statGapSub.textContent = `${summary.doubleJeopardyCount} Double-Jeopardy • Spread ${summary.gapSpreadPts} pts`;
 
-  el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
-  el.statClosures.textContent = summary.closuresCount;
-  el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
+  if (el.statBsl) el.statBsl.textContent = fmtPct(summary.avgUnservedBslShare, 1);
+  if (el.statClosures) el.statClosures.textContent = summary.closuresCount;
+  if (el.statClosuresSub) el.statClosuresSub.textContent = `10-Yr Closed • ${summary.safetyNetCount} Active Safety-Net`;
 
   el.closuresToggleLabel.textContent = `Closures (${summary.closuresCount})`;
   el.facilitiesToggleLabel.textContent = `Active Clinics (${summary.activeFacilitiesCount})`;
