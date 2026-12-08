@@ -29,3 +29,17 @@ node_modules/
 *.parquet
 !data/*.parquet
 *.csv.gz
+
+# iOS / Xcode
+ios/**/xcuserdata/
+ios/**/DerivedData/
+ios/build/
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+*.apk
+*.aab

@@ -1,18 +1,31 @@
 # Digital Connectivity & Telehealth Access Equity — Web Visualizer
 
-Interactive geospatial and equity-audit web application backed live by BigQuery (`a4i_telehealth_<state>` datasets), designed to start focused on a single state (`MS` by default) and expand seamlessly to any additional state loaded into BigQuery.
+Interactive geospatial, BigQuery ML explainability, and Equity Audit web application backed live by BigQuery (`a4i_telehealth_<state>` datasets). Starts focused on a single state (`MS` by default) and dynamically discovers every additional state loaded into BigQuery.
 
 ## Architecture
 
-- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_DISTANCE`, spatial joins, and optional `ML.EXPLAIN_PREDICT` auto-detection if `checkup_gap_model` exists in a state's dataset).
-- **Frontend (`public/`)**: MapLibre GL JS multi-layer choropleth + facility/closure overlays, interactive tract barrier inspector, sortable priority allocation table with CSV export, post-output Equity Audit comparison (`audit_*`), and barrier-vs-checkup-gap scatter explorer.
-- **Auth**: Automatically uses the **Cloud Run Metadata Server** in production and falls back to local `gcloud auth print-access-token` during local development.
+- **Backend (`src/server.mjs`, `src/bigquery.mjs`, `src/queries.mjs`, `src/allocation.mjs`, `src/config.mjs`)**: Zero-dependency Node.js 22 HTTP server querying BigQuery live via REST (`ST_ASGEOJSON`, `ST_SIMPLIFY`, `ST_DISTANCE`, spatial facility/closure joins) with gzip compression, `ETag`/`304` HTTP caching, CORS, versioned `/api/v1/*` mobile endpoints, shared budget allocation (`POST /api/v1/states/:code/allocate`), OpenAPI 3.1 contract (`openapi.yaml`), and 5-minute TTL caching.
+- **Section 13 BigQuery ML Integration**: Automatically detects `checkup_gap_model` in each state's dataset (trained via `bash scripts/load_all_states.sh --with-bqml` using `sql/bqml_pipeline.sql`) and queries:
+  - `ML.EVALUATE` (MAE, RMSE, $R^2$, explained variance)
+  - `ML.GLOBAL_EXPLAIN` (statewide driver ranking)
+  - `ML.EXPLAIN_PREDICT` (`top_k_features = 4` per census tract, feeding both tract-level attribution-driven intervention matching and the 3-track Option A vs. Option B decision lenses)
+  - `ML.FEATURE_INFO` (programmatic verification of zero `audit_*` demographic columns and zero leakage/collinear columns)
+- **Frontend (`public/`)**: Interactive choropleth + facility/closure overlays (MapLibre GL JS / optional Google Maps key), tract barrier & BQML attribution inspector, county 3-track decision summary, sortable priority allocation table with CSV export, post-output Equity Audit (`audit_*` comparison vs. state baseline), and scatter explorer.
+- **Auth**: Uses the **Cloud Run Metadata Server** automatically in production and falls back to local `gcloud auth print-access-token` during local development.
+
+## Load Data & Train Models First
+
+From the repo root, load all 6 starter state datasets and train the Section 13 `checkup_gap_model` in each:
+
+```bash
+bash scripts/load_all_states.sh --with-bqml
+```
 
 ## Run Locally
 
 ```bash
-cd A4I2026-challenge-telehealth/web
-GCP_PROJECT=qwiklabs-gcp-00-1dc41a6f5026 DEFAULT_STATE=MS npm start
+cd web
+GCP_PROJECT=<your-gcp-project> DEFAULT_STATE=MS npm start
 ```
 
 Open http://localhost:8080.
@@ -21,19 +34,19 @@ Open http://localhost:8080.
 
 - **Default:** Starts on `DEFAULT_STATE` (`MS`) and dynamically discovers every `a4i_telehealth_<xx>` dataset present in BigQuery so users can switch to `AL`, `GA`, `TX`, `CA`, `NY` (or any newly loaded state) from the header dropdown.
 - **Lock to one state:** Set `ENABLED_STATES=MS` to restrict the UI and API to a single state.
-- **Add a new state:** Load its 5 tables into `<project>.a4i_telehealth_<state_code>` (e.g., `a4i_telehealth_nc`) — the `/api/states` endpoint auto-discovers it without any code changes.
+- **Add a new state:** Load its 5 tables into `<project>.a4i_telehealth_<state_code>` (e.g., `a4i_telehealth_nc`) and run `sql/bqml_pipeline.sql` — the `/api/states` endpoint auto-discovers it without code changes.
 
 ## Deploy to Google Cloud Run
 
 Ensure the Cloud Run service account has BigQuery permissions (`roles/bigquery.jobUser` and `roles/bigquery.dataViewer`) on your project, then run:
 
 ```bash
-cd A4I2026-challenge-telehealth/web
-bash deploy-cloudrun.sh
+cd web
+GCP_PROJECT=<your-gcp-project> bash deploy-cloudrun.sh
 ```
 
 Or deploy with a custom starting state:
 
 ```bash
-DEFAULT_STATE=NY bash deploy-cloudrun.sh
+GCP_PROJECT=<your-gcp-project> DEFAULT_STATE=NY bash deploy-cloudrun.sh
 ```

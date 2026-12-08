@@ -1,9 +1,14 @@
 -- A4I 2026 Digital Connectivity & Telehealth Access Equity
--- Leakage-free, collinearity-free, race-free BigQuery ML feature view & model template.
+-- Canonical Section 13 leakage-free, collinearity-free, race-free BigQuery ML
+-- feature view & model DDL (aligned with notebooks/c_telehealth_01_load_explore.ipynb).
 --
--- Replace `${PROJECT}` and `${DATASET}` (e.g. `qwiklabs-gcp-00-1dc41a6f5026` and `a4i_telehealth_ms`).
+-- Used by `scripts/load_all_states.sh --with-bqml` across all state datasets
+-- (`a4i_telehealth_<state>`), and matched 1:1 by `sql/01_training_view.sql` and
+-- `sql/02_train_and_evaluate.sql`.
 --
--- Deliberately excluded:
+-- Replace `${PROJECT}` and `${DATASET}` (e.g. `my-gcp-project` and `a4i_telehealth_ms`).
+--
+-- Deliberately excluded (Section 13 hygiene rules):
 --   1. routine_checkup_within_1yr_pct & state_mean_checkup_pct (algebraic target leakage -> R^2 = 1.0)
 --   2. satellite_only_bsl_count (100% collinear with unserved_bsl_under_25_3_count)
 --   3. audit_* demographic shares (strictly reserved for post-output Equity Audit)

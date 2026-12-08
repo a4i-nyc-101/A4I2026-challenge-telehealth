@@ -1,19 +1,32 @@
-# Your agent goes here
+# Agent Modules (`agent/`)
 
-This folder is empty on purpose.
+Python BigQuery ML tooling and attribution-driven intervention rules aligned with **Section 13** of [`notebooks/c_telehealth_01_load_explore.ipynb`](../notebooks/c_telehealth_01_load_explore.ipynb) and [`sql/bqml_pipeline.sql`](../sql/bqml_pipeline.sql).
 
-We built the on-ramp: empirical CDC PLACES routine checkup surveillance, American Community Survey household internet and device counts, modeled FCC Broadband Data Collection location tiers, organizational CMS NPPES clinic registries and ten-year rural closure logs, and a validation suite that checks every table before you start. We did not build the vehicle. The design decisions in your agent are what you will be judged on.
+## Implemented Modules
 
-## What has to be true of what you build here
+- **`agent/bq_tools.py`** — BigQuery ML function tools ready to wire into an ADK agent:
+  - `build_intervention_plan(top_n, county_name, ...)` — Runs `ML.EXPLAIN_PREDICT` against `checkup_gap_model` and the unified 9-feature `v_tract_training_features` view, enriches tracts with spatial clinic/closure distances (`ST_DISTANCE`) and county metadata, applies attribution-driven intervention matching, and runs a side-by-side **Post-Output Equity Audit** (`prioritized_tracts` vs. `state_baseline` on `audit_*` columns).
+  - `get_model_evaluation()` — Queries `ML.EVALUATE`, `ML.GLOBAL_EXPLAIN`, and `ML.FEATURE_INFO` to verify zero target leakage, zero collinear BSL duplicates, and zero `audit_*` columns in training.
+  - `inspect_state_data()` (aliased as `inspect_ms_data`) — Verifies row counts across all five source tables for the active state.
+- **`agent/rules.py`** — `recommend_intervention(row, thresholds=None)`:
+  - Combines signed `ML.EXPLAIN_PREDICT` local feature attributions (`top_feature_attributions`) with hard infrastructure and physical-access guardrails.
+  - Separates wireline buildout (`WIRELINE_LAST_MILE`), cellular tablet lending (`CELLULAR_TABLET_KITS`), phased buildout (`PHASED_WIRELINE_PLUS_DEVICE_SUPPORT`), community telehealth kiosks (`COMMUNITY_TELEHEALTH_KIOSK`), and review tiers, while attaching `DOUBLE_JEOPARDY_FLAG` whenever physically isolated tracts are also offline so video-only care is never recommended.
 
-- **An ADK agent**, in Python.
-- **At least one tool you built yourself.** A Python function tool or one you defined in MCP Toolbox both count. Your custom tool should invoke `ML.EXPLAIN_PREDICT` (or `ML.PREDICT` paired with attribution logic) against the BigQuery ML model your data lane trains, and translate per-tract barrier attributions into concrete resource allocations (wireline subsidies, cellular tablet kits, community telehealth kiosks, or mobile clinic vans). Consuming only prebuilt generic tools and calling that your design does not count.
-- **At least one Google-managed MCP server, consumed.** Do not author your own from scratch. Use BigQuery's built-in MCP server or the [MCP Toolbox for Databases](https://github.com/googleapis/mcp-toolbox).
-- **Deployed to Google Cloud**, on Agent Runtime or Cloud Run (your choice).
-- **Your required differentiator: BigQuery ML.** Your agent must call a genuine BigQuery ML model (`CREATE MODEL` + `ML.EXPLAIN_PREDICT`) predicting `checkup_gap_pct_pts` without target leakage and without training on `audit_*` demographic columns. Querying historical averages alone does not count.
+## Configuration
 
-## The thing worth remembering while you build
+| Environment Variable | Default | Purpose |
+|---|---|---|
+| `GOOGLE_CLOUD_PROJECT` (or `GCP_PROJECT`) | *(required)* | GCP project hosting BigQuery datasets |
+| `STATE_CODE` | `MS` | Two-letter state code (`MS`, `AL`, `GA`, `TX`, `CA`, `NY`) |
+| `BQ_DATASET` | `a4i_telehealth_<state>` | Dataset containing the 5 tables, `v_tract_training_features`, and `checkup_gap_model` (set to `a4i_telehealth` if using `scripts/load.sh`) |
+| `BQ_MODEL` | `checkup_gap_model` | BigQuery ML model name |
+| `BQ_TRAINING_VIEW` | `v_tract_training_features` | Section 13 training view name |
+| `A4I_LOCATION` | `US` | BigQuery job location |
 
-The per-feature attributions that come back from `ML.EXPLAIN_PREDICT` are what turn a tract ranking into an intervention a state broadband or rural-health board can defend. Two neighborhoods with the exact same predicted checkup shortfall can need completely different interventions: one has cellular coverage and zero tablets, while the other lost its hospital and has neither wireline broadband nor vehicles ("double-jeopardy offline deserts"). Do not treat explanation as a reporting step at the end. It is the product.
+## Remaining ADK & MCP Wiring Checklist
 
-See Section 13 of [`notebooks/c_telehealth_01_load_explore.ipynb`](../notebooks/c_telehealth_01_load_explore.ipynb) for the leakage-free feature view, model DDL, and syntax rules.
+To complete the live conversational ADK deployment using the root [`Dockerfile`](../Dockerfile):
+
+1. **Add `agent/agent.py`** exporting `root_agent` (Google ADK `LlmAgent` using Gemini) with `build_intervention_plan`, `get_model_evaluation`, and `inspect_state_data` registered as tools.
+2. **Consume a Google-managed MCP server** (BigQuery built-in MCP server or MCP Toolbox for Databases) alongside the custom BQML tools.
+3. **Add `requirements.txt`** at the repo root (`google-adk`, `google-cloud-bigquery`, etc.) so the root `Dockerfile` (`adk api_server`) builds and deploys cleanly to Cloud Run or Agent Runtime.
